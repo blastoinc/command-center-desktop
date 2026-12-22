@@ -8,6 +8,16 @@ The launching environment supplies a trusted HTTPS origin in `COMMAND_CENTER_URL
 
 The Worker authorizes each action. Review the scope and impact of a sensitive action before confirming it. The main process listens for refresh signals at `/api/sync/stream` and reconnects after interruptions. The renderer requests a fresh view on each signal and every 30 seconds.
 
+## Trust & Guardrails
+
+Command Center checks `capabilities.trust_guardrails` at `GET /api/capabilities` on the configured origin. Each control requires its Core v1 flag. For a separate Core installation, set both `BLASTO_CORE_URL` (HTTPS) and `BLASTO_CORE_SESSION` (a Core bearer for the same user and workspace). Providing only one disables the integration. Core enforces `fleet:manage`, MFA and owner checks. Preview and older installations keep their existing controls.
+
+Open **Trust & Guardrails** to review approvals, set UTC daily and monthly limits, inspect or export audit records, manage task leases and review circuit breakers. Usage and breakers refresh while their views are open. Lease verification uses tokens kept in memory for this session until expiry or revocation. A known lease ID can also be revoked directly.
+
+Use **Emergency stop** to pause the selected scope. Reset all open breakers for a bot before resuming its stop with a reason. Resume leaves cancelled work inactive.
+
+On a standard with drift, **Dry run** sends the planned remediation method, path and target as a `standards.remediate` simulation. Core determines its risk. Applying the standard remains a separate Worker operation with its existing confirmation checks.
+
 ## Language, local preview and help
 
 Command Center uses Spanish when the OS locale starts with `es` and English otherwise. Selecting a language saves your preference and overrides the OS default.

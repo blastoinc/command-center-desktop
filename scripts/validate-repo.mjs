@@ -80,6 +80,11 @@ assert.deepEqual(contract.requiredHeaders, {
 });
 assert.deepEqual(contract.sse, {path: '/api/sync/stream', contentType: 'text/event-stream'});
 assert.deepEqual(contract.routes, service.routes);
+assert.deepEqual(contract.trust_guardrails, service.trust_guardrails);
+for (const [flag, route] of Object.values(contract.trust_guardrails.routes)) {
+  assert(service.trust_guardrails.flags.includes(flag));
+  assert.match(route, /^(GET|PUT|POST) \/[\w:/-]+$/);
+}
 assert.equal(new Set(service.routes).size, service.routes.length);
 for (const route of service.routes) assert.match(route, /^(GET|PATCH|POST) \/api\/[\w:/-]+$/);
 for (const path of ['home', 'health', 'capabilities', 'rbac/me', 'bots', 'standards', 'audit', 'sync/stream', 'attention']) {

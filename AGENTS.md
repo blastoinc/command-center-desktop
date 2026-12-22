@@ -7,3 +7,5 @@ Keep calls to the Worker in `blastoinc/command-center` behind [src/api-client.js
 Keep preview self-contained and limited to unpackaged builds. When refreshing the vendored modules, preserve the role and scope tests. Test changes to resource visibility across tenants, stores, teams, products, audit records, conversations, and handoffs.
 
 Keep both BlastoSpec v5 files in sync with the client. Preserve the official names Command Center, Command Center Mobile, and Command Center Web in every locale. Keep the English and Spanish keys and placeholders aligned, use formal Spanish (usted), and preserve the frozen help in docs/.
+
+Treat Core Trust & Guardrails as optional. Keep the operation list in the service spec and v1 contract aligned. Require discovered v1 flags for individual controls. Use only the configured HTTPS origin for each session. Keep lease tokens in main-process memory and let Core enforce tenant, owner, MFA, risk and usage checks. Test missing capabilities, partial support and credential isolation.

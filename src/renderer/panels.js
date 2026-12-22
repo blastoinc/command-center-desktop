@@ -19,16 +19,22 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
     return box;
   }
   function panel(title,...nodes) {
+    trust.stopPolling();
     root.hidden=false;
     root.replaceChildren(btn('close',close),el('h2',title),...nodes);
     root.scrollTop=0;
     root.querySelector('button')?.focus();
   }
-  function close(){root.hidden=true;root.replaceChildren();}
+  function close(){trust.stopPolling();root.hidden=true;root.replaceChildren();}
   function failed(){root.hidden=false;root.prepend(el('p',t('invalid'),{role:'alert'}));}
+  const trust=createTrustPanels({root,call,t,panel,el,btn,label,details,raw,select});
   async function run(path,input={},method='POST') {
     try {
       const reply=await call(method,path,input);
+      if(reply.ok===false) {
+        trust.blocked(reply,approval_id=>run(path,{...input,approval_id},method));
+        return;
+      }
       if(reply.confirmation) {
         const {id,scope,impact}=reply.confirmation;
         panel(t('review'),el('h3',t(impact.action)),raw(scope),raw(impact),
@@ -67,7 +73,12 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
     try {
       const checks=[];
       for(const b of pending) {
-        const result=await call('POST','/bots/'+b.bot_id+'/action',{action});
+        const path='/bots/'+b.bot_id+'/action';
+        const result=await call('POST',path,{action});
+        if(result.ok===false) {
+          trust.blocked(result,approval_id=>run(path,{action,approval_id}));
+          return;
+        }
         if(result.confirmation?.tier!==2) throw Error();
         checks.push(result.confirmation);
       }
@@ -77,7 +88,14 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
         confirm.disabled=true;
         try{
           while(checks.length){
-            await call('POST','/confirm',{id:checks[0].id});
+            const {id}=checks[0];
+            const reply=await call('POST','/confirm',{id});
+            if(reply.ok===false) {
+              trust.blocked(reply,approval_id=>run('/confirm',{id,approval_id}));
+              root.append(el('p',t('remaining')+' · '+checks.map(x=>x.impact.name).join(', ')));
+              await refresh();
+              return;
+            }
             checks.shift();
           }
           panel(t('saved'));
@@ -196,7 +214,10 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
     for(const d of r.drift){
       const {target_id}=d;
       root.append(el('h3',target_id+' · '+t(d.status)),raw(d.fields));
-      if(can('standards:remediate')) root.append(btn('remediate',()=>run(path+'remediate',{target_id})));
+      if(can('standards:remediate')) {
+        if(trust.canSimulate()) root.append(btn('trust_simulate',()=>trust.simulate(r.standard_id,target_id)));
+        root.append(btn('remediate',()=>run(path+'remediate',{target_id})));
+      }
       if(can('standards:exception')){
         const reason=el('input'),expiry=el('input',null,{type:'datetime-local'});
         root.append(details('exceptions',label('reason',reason),label('expiry',expiry),
@@ -236,5 +257,5 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
     recognition.onerror=failed;
     recognition.start();
   }
-  return {run,item,standards,roster,history,voice,close,failed,panel};
+  return {trust,run,item,standards,roster,history,voice,close,failed,panel};
 };

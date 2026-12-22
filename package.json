@@ -9,7 +9,7 @@
   "type": "commonjs",
   "engines": { "node": "22.x" },
   "scripts": {
-    "lint:syntax": "node --check src/main.js && node --check src/api-client.js && node --check src/preload.js && node --check src/renderer/app.js && node --check src/renderer/panels.js",
+    "lint:syntax": "node --check src/main.js && node --check src/api-client.js && node --check src/preload.js && node --check src/renderer/app.js && node --check src/renderer/panels.js && node --check src/trust.js && node --check src/renderer/trust.js",
     "test": "node --test test/*.test.js",
     "build": "electron-builder",
     "start": "electron ."

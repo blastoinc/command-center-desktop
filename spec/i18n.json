@@ -8,5 +8,11 @@
   "register":{"es-ES":"usted"},
   "keyParity":true,
   "placeholderParity":true,
+  "trust_guardrails":{
+    "catalogPrefix":"trust_",
+    "numbers":"Locale-aware counts, percentages and USD amounts with up to six decimals",
+    "dates":"Localize UTC instants and Unix lease expiry seconds. Preserve UTC day and month bucket keys.",
+    "errors":"Translate Core v1 codes. Never display raw error bodies."
+  },
   "catalogs":["preview/locales"]
 }

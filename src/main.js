@@ -22,8 +22,8 @@ function preview(){
     product_scope:['vibe'],status:'needs_approval',pending_approvals:1,current_objective:'QA',last_heartbeat_at:new Date().toISOString()});
   return plane;
 }
-function bridge({plane,request,notify=()=>{},defaultLocale='en'}){
-  let locale=defaultLocale,role='owner';
+function bridge({plane,request,trust,clearTrust,saveAudit,notify=()=>{},defaultLocale='en'}){
+  let locale=defaultLocale,role='owner',principal;
   return async function handle(method,route,body={}){
     if(method==='settings'){
       const selected=route??defaultLocale;
@@ -36,12 +36,26 @@ function bridge({plane,request,notify=()=>{},defaultLocale='en'}){
       return {locale,labels:languages[locale],roles:plane?roles:[],role,
         help:fs.readFileSync(path.join(__dirname,'../docs',locale+'.md'),'utf8')};
     }
+    if(method==='trust'){
+      if(plane||!trust) return route==='discover'?{}:{ok:false,code:'unavailable'};
+      const result=await trust(route,body,locale);
+      if(route!=='export'||!result.ok) return result;
+      try{
+        const content=body.format==='csv'?result.csv:JSON.stringify(result,null,2);
+        return {ok:true,saved:await saveAudit(body.format,content)};
+      }catch{return {ok:false,code:'unavailable'};}
+    }
     if(!['GET','POST','PATCH'].includes(method)||!/^\/[a-zA-Z0-9_./-]+$/.test(route)
       ||route.includes('..')||route.includes('//')||route==='/sync/stream') throw Error();
     const result=plane?await plane.session({role,user_id:'preview',tenant_id:'preview',
       store_ids:role==='store_manager'?['4']:[],team_ids:role==='team_lead'?['qa']:[]},{locale,surface:'desktop'})(method,route,body)
       :await request(method,route,body,locale);
-    if(route==='/home') notify(result.attention,languages[locale]);
+    if(route==='/home'){
+      const key=JSON.stringify([result.me,result.modules]);
+      if(principal!==undefined&&principal!==key) clearTrust?.();
+      principal=key;
+      notify(result.attention,languages[locale]);
+    }
     return result;
   };
 }
@@ -59,9 +73,11 @@ function launch(e){
   if(!app.requestSingleInstanceLock()){app.quit();return;}
   const local=!app.isPackaged&&process.env.COMMAND_CENTER_PREVIEW==='1';
   const origin=process.env.COMMAND_CENTER_URL;
-  const api=local?null:createApiClient({origin,session:process.env.COMMAND_CENTER_SESSION});
+  const api=local?null:createApiClient({origin,session:process.env.COMMAND_CENTER_SESSION,
+    coreOrigin:process.env.BLASTO_CORE_URL,coreSession:process.env.BLASTO_CORE_SESSION});
   // Keep the launch credential out of child process environments.
   delete process.env.COMMAND_CENTER_SESSION;
+  delete process.env.BLASTO_CORE_SESSION;
   let win,tray,quitting=false,pending;
   const focus=route=>{
     if(!win||win.webContents.isLoading()){pending=route;return;}
@@ -103,7 +119,13 @@ function launch(e){
         note.on('click',()=>focus('attention'));note.show();
       }
     });
-    const handle=bridge({plane:local?preview():null,request:api?.request,notify,defaultLocale});
+    const saveAudit=async(format,content)=>{
+      const {canceled,filePath}=await e.dialog.showSaveDialog(win,{defaultPath:'audit.'+format});
+      if(canceled) return false;
+      await fs.promises.writeFile(filePath,content,{mode:0o600});
+      return true;
+    };
+    const handle=bridge({plane:local?preview():null,...api,saveAudit,notify,defaultLocale});
     let streamLocale;
     const stream=async()=>{
       try{

@@ -29,7 +29,7 @@ async function refresh(){
   let h;
   try{h=await request('GET','/home');}catch{
     if(id!==sequence)return;
-    home=null;panels.close();$('nav').replaceChildren();$('#notice').replaceChildren();
+    home=null;panels.close();panels.trust.mount($('nav'),{});$('nav').replaceChildren();$('#notice').replaceChildren();
     $('form').hidden=true;$('#queue').replaceChildren(node('button',t('retry'),refresh));return;
   }
   if(id!==sequence)return;
@@ -46,6 +46,9 @@ async function refresh(){
   if(h.modules.bots)nav.append(node('button',t('bots')+' · '+count('active')+' '+t('active')+' · '+count('blocked')+' '+t('blocked'),panels.roster));
   for(const x of h.modules.standards)
     nav.append(node('button',t(x)+' · '+(h.summary[x].compliant??'–')+'% · '+h.summary[x].hard_drift+' '+t('drift'),()=>panels.standards(x)));
+  request('trust','discover').catch(()=>({})).then(flags=>{
+    if(id===sequence) panels.trust.mount(nav,flags);
+  });
   if(!h.me.permissions.includes('attention:read'))return;
   queue.append(node('h2',t('attention')));
   for(const item of h.attention){
