@@ -1,3 +1,31 @@
-# Command Center desktop
+# Command Center
 
-Initial repository scaffold. The application arrives in the first pull request.
+Command Center is the Electron app for macOS, Windows, and Linux. It shows a workspace's bots, standards, and pending approvals. The desktop client uses the same Worker API as Command Center Mobile and Command Center Web.
+
+## Connected mode
+
+The launching environment supplies a trusted HTTPS origin in `COMMAND_CENTER_URL` and a workspace session in `COMMAND_CENTER_SESSION`. The Electron main process uses the [v1 contract](contracts/api-v1.json) to call the Worker in [blastoinc/command-center](https://github.com/blastoinc/command-center). It sends a bearer token, `X-Surface: desktop`, and the selected language. The Worker binds the surface to the authenticated session. The header is advisory and cannot override that binding. Redirects are disabled. The sandboxed renderer receives results through the preload bridge and never receives the session.
+
+The Worker authorizes each action. Review the scope and impact of a sensitive action before confirming it. The main process listens for refresh signals at `/api/sync/stream` and reconnects after interruptions. The renderer requests a fresh view on each signal and every 30 seconds.
+
+## Language, local preview and help
+
+Command Center uses Spanish when the OS locale starts with `es` and English otherwise. Selecting a language saves your preference and overrides the OS default.
+
+An unpackaged app launched with `COMMAND_CENTER_PREVIEW=1` uses the bundled [preview control plane](preview/control-plane.js). The sample workspace stays in memory and offers a role switcher. The assistant reports that it is unavailable without a provider. You can still inspect the queue and use the deterministic controls.
+
+Press Command or Control with Shift and Space to focus the Chief of Staff. Press Alt+A to review a pending approval. The frozen help pages are available in [English](docs/en.md) and [Spanish](docs/es.md).
+
+## Development
+
+Use Node 22 from the repository root. These checks run without installing dependencies.
+
+```sh
+node scripts/validate-repo.mjs
+node --test test/*.test.js
+find src preview test scripts -type f \( -name '*.js' -o -name '*.mjs' \) -exec node --check {} \;
+```
+
+GitHub Actions checks the specs, installs dependencies, runs the syntax checks, and runs the tests on pushes and pull requests. CI does not package, deploy, or release the app.
+
+The [service spec](spec/service.json) records the desktop identity, upstream routes, roles, and standards. The [localization spec](spec/i18n.json) points to the [English and Spanish catalogs](preview/locales). Update the contract and service routes together when adopting an API change.

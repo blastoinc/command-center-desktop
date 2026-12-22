@@ -1,0 +1,22 @@
+appId: dev.blasto.command.center
+productName: Command Center
+asar: true
+files:
+  - src/**/*
+  - docs/**/*
+  - package.json
+  - preview/**/*
+  - contracts/api-v1.json
+protocols:
+  - name: Command Center
+    schemes: [blasto-command-center]
+mac:
+  hardenedRuntime: true
+  target: [dmg, zip]
+  extendInfo:
+    NSMicrophoneUsageDescription: Command Center uses the microphone for voice commands.
+win:
+  target: [nsis]
+linux:
+  target: [AppImage, deb]
+  mimeTypes: [x-scheme-handler/blasto-command-center]

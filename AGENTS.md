@@ -1,0 +1,9 @@
+# Command Center engineering
+
+This repository contains the Electron client for macOS, Windows, and Linux. Work from the repository root. Use Node 22 and the dependency-free validation, syntax checks, and tests in [README.md](README.md). GitHub Actions handles dependency installation and runs the checks and tests. Leave packaging and release work out of CI.
+
+Keep calls to the Worker in `blastoinc/command-center` behind [src/api-client.js](src/api-client.js) and the [v1 contract](contracts/api-v1.json). Preserve HTTPS, redirect rejection, sandboxing, and IPC sender validation. Keep credentials out of the renderer, source, fixtures, and logs. The Worker owns authorization, confirmation, and model selection.
+
+Keep preview self-contained and limited to unpackaged builds. When refreshing the vendored modules, preserve the role and scope tests. Test changes to resource visibility across tenants, stores, teams, products, audit records, conversations, and handoffs.
+
+Keep both BlastoSpec v5 files in sync with the client. Preserve the official names Command Center, Command Center Mobile, and Command Center Web in every locale. Keep the English and Spanish keys and placeholders aligned, use formal Spanish (usted), and preserve the frozen help in docs/.

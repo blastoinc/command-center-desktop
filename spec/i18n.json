@@ -1,0 +1,12 @@
+{
+  "schema":"blasto.i18n.v5",
+  "version":5,
+  "repository":"blastoinc/command-center-desktop",
+  "locales":["en-US","es-ES"],
+  "defaultLocale":"en-US",
+  "localeSelection":"A saved preference takes precedence. Otherwise use es-ES for OS locales starting with es and en-US for all others.",
+  "register":{"es-ES":"usted"},
+  "keyParity":true,
+  "placeholderParity":true,
+  "catalogs":["preview/locales"]
+}
