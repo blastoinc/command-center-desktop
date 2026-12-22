@@ -1,0 +1,34 @@
+:root{font:16px/1.55 system-ui,sans-serif;color:#172d31;background:#f4f6f4;--teal:#086459;--line:#d6e0dd}
+*{box-sizing:border-box}
+body{margin:0}
+main{max-width:860px;margin:6vh auto;padding:1rem 5%}
+header,nav,form,.row{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
+header{margin-bottom:3rem;justify-content:space-between}
+header strong{letter-spacing:-.03em;font-size:1.2rem}
+small,label,summary{color:#47605f}
+button,select,input,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:white;padding:.65rem .85rem;min-height:44px;max-width:100%}
+button,summary,select{cursor:pointer}
+button:hover{border-color:var(--teal);color:var(--teal);background:#edfaf6}
+:focus-visible{outline:3px solid #249f90;outline-offset:3px}
+form{background:white;border:1px solid var(--line);padding:.65rem;border-radius:18px;box-shadow:0 8px 22px #103d3610}
+form input{flex:1;min-width:10rem;border:none}
+form button[type=submit]{background:var(--teal);color:white}
+nav{margin:1.4rem 0 3.5rem}
+nav button{color:var(--teal);font-size:.93rem}
+h2{font-size:1.25rem;font-weight:600;letter-spacing:-.02em}
+.row{width:100%;text-align:left;margin:.55rem 0;padding:1.15rem;justify-content:space-between}
+.row small{color:#963b23}
+.clear{padding:1.5rem;border:1px solid #c0ded4;border-radius:12px;color:var(--teal);background:#eaf6f0}
+aside{position:fixed;right:0;top:0;bottom:0;overflow:auto;width:min(100%,490px);background:white;padding:1.5rem;box-shadow:-15px 0 60px #122f3226;overflow-wrap:anywhere}
+aside button{margin:.3rem .3rem .3rem 0}
+aside>button:first-child{float:right}
+aside h2{min-height:45px}
+label,textarea,label input,label select{display:block;width:100%;margin:.65rem 0}
+details{margin:1rem 0;padding:.8rem;background:#f4f6f4;border-radius:8px}
+pre{white-space:pre-wrap;font-size:.86rem}
+[role=alert]{color:#912e13}
+@media(min-width:1250px){body:has(aside:not([hidden])) main{margin-right:500px}}
+[hidden]{display:none!important}
+fieldset{margin:.75rem 0;border:1px solid var(--line);border-radius:12px;padding:.75rem;min-width:0}
+fieldset fieldset{background:#08645906}
+input[type=checkbox]{display:inline-block;width:1.3rem;min-height:1.3rem;vertical-align:middle;margin-left:.75rem}

@@ -1,0 +1,130 @@
+'use strict';
+const path=require('node:path');
+const fs=require('node:fs');
+const {pathToFileURL}=require('node:url');
+const {ControlPlane}=require('../preview/control-plane');
+const {createApiClient}=require('./api-client');
+const shortcut='CommandOrControl+Shift+Space';
+const page=path.join(__dirname,'renderer/index.html');
+const protocol='blasto-command-center';
+const languages={en:require('../preview/locales/en.json'),es:require('../preview/locales/es.json')};
+const roles=['owner','admin','store_manager','team_lead','operator','viewer'];
+function localeForOS(value){
+  return /^es/i.test(value)?'es':'en';
+}
+function deepLink(value){
+  return /^blasto-command-center:\/\/(home|chief|attention|help)\/?$/.exec(value)?.[1];
+}
+function preview(){
+  const plane=new ControlPlane({manifest:{tenant_id:'preview',products:['pulse','vibe'],bots:['qa'],
+    standards:['vibe','pulse'],revision:1,package_tier:'preview',policy:'fair_use_pause',monthly_allowance:10,rpm:10,tpm:20000}});
+  plane.ingest({tenant_id:'preview',bot_id:'qa',role_category:'qa',display_name:'QA',store_ids:['4'],
+    product_scope:['vibe'],status:'needs_approval',pending_approvals:1,current_objective:'QA',last_heartbeat_at:new Date().toISOString()});
+  return plane;
+}
+function bridge({plane,request,notify=()=>{},defaultLocale='en'}){
+  let locale=defaultLocale,role='owner';
+  return async function handle(method,route,body={}){
+    if(method==='settings'){
+      const selected=route??defaultLocale;
+      if(typeof selected!=='string'||!Object.hasOwn(languages,selected)) throw Error();
+      if(body.role!==undefined){
+        if(!plane||!roles.includes(body.role)) throw Error();
+        role=body.role;
+      }
+      locale=selected;
+      return {locale,labels:languages[locale],roles:plane?roles:[],role,
+        help:fs.readFileSync(path.join(__dirname,'../docs',locale+'.md'),'utf8')};
+    }
+    if(!['GET','POST','PATCH'].includes(method)||!/^\/[a-zA-Z0-9_./-]+$/.test(route)
+      ||route.includes('..')||route.includes('//')||route==='/sync/stream') throw Error();
+    const result=plane?await plane.session({role,user_id:'preview',tenant_id:'preview',
+      store_ids:role==='store_manager'?['4']:[],team_ids:role==='team_lead'?['qa']:[]},{locale,surface:'desktop'})(method,route,body)
+      :await request(method,route,body,locale);
+    if(route==='/home') notify(result.attention,languages[locale]);
+    return result;
+  };
+}
+function badges(update,notify){
+  let seen=new Set();
+  return (items,t)=>{
+    update(items.length);
+    for(const i of items) if(!seen.has(i.id)&&['error','blocked','needs_approval','hard_drift','parked'].includes(i.reason))
+      notify(i.title+' · '+t[i.reason]);
+    seen=new Set(items.map(i=>i.id));
+  };
+}
+function launch(e){
+  const {app,BrowserWindow,ipcMain,globalShortcut,Notification,Tray,Menu,nativeImage}=e;
+  if(!app.requestSingleInstanceLock()){app.quit();return;}
+  const local=!app.isPackaged&&process.env.COMMAND_CENTER_PREVIEW==='1';
+  const origin=process.env.COMMAND_CENTER_URL;
+  const api=local?null:createApiClient({origin,session:process.env.COMMAND_CENTER_SESSION});
+  // Keep the launch credential out of child process environments.
+  delete process.env.COMMAND_CENTER_SESSION;
+  let win,tray,quitting=false,pending;
+  const focus=route=>{
+    if(!win||win.webContents.isLoading()){pending=route;return;}
+    win.show();win.focus();win.webContents.send('navigate',route);
+  };
+  app.setAsDefaultProtocolClient(protocol);
+  app.on('open-url',(event,url)=>{event.preventDefault();if(deepLink(url)) focus(deepLink(url));});
+  app.on('second-instance',(_,args)=>focus(args.map(deepLink).find(Boolean)||'home'));
+  app.on('before-quit',()=>{quitting=true;globalShortcut.unregisterAll();});
+  app.whenReady().then(()=>{
+    const defaultLocale=localeForOS(app.getLocale());
+    win=new BrowserWindow({width:1080,height:820,title:'Command Center',webPreferences:{
+      preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
+    win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    win.webContents.on('will-navigate',event=>event.preventDefault());
+    win.on('close',event=>{if(!quitting){event.preventDefault();win.hide();}});
+    win.webContents.once('did-finish-load',()=>focus(pending||process.argv.map(deepLink).find(Boolean)||'home'));
+    const icon=count=>{
+      const bitmap=Buffer.alloc(16*16*4);
+      for(let i=0;i<256;i++){
+        const x=i%16,y=i>>4;
+        if((x-7)**2+(y-8)**2<48) bitmap.writeUInt32LE(0xff086459,i*4);
+        if(count&&(x-12)**2+(y-3)**2<14) bitmap.writeUInt32LE(0xffec6e39,i*4);
+      }
+      return nativeImage.createFromBitmap(bitmap,{width:16,height:16});
+    };
+    tray=new Tray(icon(0));
+    tray.on('click',()=>focus('home'));
+    const menu=t=>tray.setContextMenu(Menu.buildFromTemplate([
+      {label:'Command Center',click:()=>focus('home')},{label:t.chief,click:()=>focus('chief')},
+      {label:t.quit,click:()=>app.quit()}]));
+    menu(languages[defaultLocale]);
+    const notify=badges(n=>{
+      app.setBadgeCount(n);tray.setImage(icon(n));tray.setToolTip('Command Center · '+n);
+      if(process.platform==='darwin')tray.setTitle(n?String(n):'');
+    },body=>{
+      if(Notification.isSupported()){
+        const note=new Notification({title:'Command Center',body,timeoutType:'never'});
+        note.on('click',()=>focus('attention'));note.show();
+      }
+    });
+    const handle=bridge({plane:local?preview():null,request:api?.request,notify,defaultLocale});
+    let streamLocale;
+    const stream=async()=>{
+      try{
+        await api.stream(streamLocale,()=>win.webContents.send('navigate','refresh'));
+      }catch{/* Reconnect after sleep or network loss. */}
+      if(!quitting)setTimeout(stream,1200);
+    };
+    ipcMain.handle('control',async(event,...args)=>{
+      if(event.senderFrame!==win.webContents.mainFrame||event.senderFrame.url!==pathToFileURL(page).href) throw Error();
+      const result=await handle(...args);
+      if(args[0]==='settings'){
+        const firstSettings=streamLocale===undefined;
+        streamLocale=result.locale;
+        menu(result.labels);
+        if(firstSettings&&api?.configured) void stream();
+      }
+      return result;
+    });
+    globalShortcut.register(shortcut,()=>focus('chief'));
+    win.loadFile(page);
+  });
+}
+module.exports={shortcut,bridge,badges,preview,deepLink,launch,localeForOS};
+if(require.main===module) launch(require('electron'));
