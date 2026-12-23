@@ -38,6 +38,12 @@ node --test test/*.test.js
 find src preview test scripts -type f \( -name '*.js' -o -name '*.mjs' \) -exec node --check {} \;
 ```
 
-GitHub Actions checks the specs, installs dependencies, runs the syntax checks, and runs the tests on pushes and pull requests. CI does not package, deploy, or release the app.
+GitHub Actions checks the specs, installs dependencies, runs the syntax checks, and runs the tests on pushes and pull requests. CI does not deploy or release the app.
 
 The [service spec](spec/service.json) records the desktop identity, upstream routes, roles, and standards. The [localization spec](spec/i18n.json) points to the [English and Spanish catalogs](preview/locales). Update the contract and service routes together when adopting an API change.
+
+### Packages and signing
+
+After `npm install`, `npm run build` packages the app for the current platform in `dist/`. The packages are unsigned unless signing is requested. The [Desktop packages](.github/workflows/packages.yml) workflow does the same on macOS, Windows, and Linux. Pull requests that change packaging build unsigned packages. To sign, run the workflow from `main` with **sign** checked. It fails if a credential is missing.
+
+See [code signing setup](docs/signing.md) for the credentials on each platform and [distribution](docs/distribution.md) for the public download path.

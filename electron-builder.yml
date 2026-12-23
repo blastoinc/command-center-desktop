@@ -3,7 +3,8 @@ productName: Command Center
 asar: true
 files:
   - src/**/*
-  - docs/**/*
+  - docs/en.md
+  - docs/es.md
   - package.json
   - preview/**/*
   - contracts/api-v1.json
@@ -12,6 +13,8 @@ protocols:
     schemes: [blasto-command-center]
 mac:
   hardenedRuntime: true
+  entitlements: packaging/entitlements.mac.plist
+  entitlementsInherit: packaging/entitlements.mac.plist
   target: [dmg, zip]
   extendInfo:
     NSMicrophoneUsageDescription: Command Center uses the microphone for voice commands.
