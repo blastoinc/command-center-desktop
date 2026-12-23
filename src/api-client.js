@@ -89,7 +89,8 @@ function createApiClient({origin, session, coreOrigin, coreSession, sso, fetchIm
     for (const path of ssoContract.status) {
       try {
         const response = await get(path, 'error');
-        const enabled = response.ok && (await response.json())[ssoContract.enabledField];
+        if (!response.ok) continue;
+        const enabled = (await response.json())[ssoContract.enabledField];
         if (typeof enabled !== 'boolean') continue;
         if (!enabled) break;
         ssoStatus = {available: true};
