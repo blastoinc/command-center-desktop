@@ -1,0 +1,226 @@
+'use strict';
+
+const http = require('node:http');
+const {once} = require('node:events');
+const {createHash, randomBytes} = require('node:crypto');
+const contract = require('../contracts/api-v1.json').sso;
+
+const callbackPath = '/auth/callback';
+const random = () => randomBytes(32).toString('base64url');
+const present = value => typeof value === 'string' && value.length > 0;
+
+// Only these codes cross IPC. Messages from Core or the network never do.
+class SsoError extends Error {
+  constructor(code) { super(code); this.code = code; }
+}
+const check = (valid, code = 'failed') => { if (!valid) throw new SsoError(code); };
+
+// Returns the issuer without a trailing slash.
+function coreIssuer(value) {
+  check(present(value) && URL.canParse(value), 'invalid_core');
+  const url = new URL(value);
+  check(url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash, 'invalid_core');
+  return url.href.replace(/\/+$/, '');
+}
+
+function validateDiscovery(data, issuer) {
+  check(present(data?.issuer) && coreIssuer(data.issuer) === issuer, 'invalid_core');
+  for (const key of ['authorization_endpoint', 'token_endpoint', 'end_session_endpoint', 'userinfo_endpoint', 'jwks_uri']) {
+    check(new URL(coreIssuer(data[key])).origin === new URL(issuer).origin, 'invalid_core');
+  }
+  const methods = data.code_challenge_methods_supported;
+  check(methods === undefined || (Array.isArray(methods) && methods.includes(contract.codeChallengeMethod)), 'invalid_core');
+  return data;
+}
+
+function pkce(verifier = random()) {
+  return {verifier, challenge: createHash('sha256').update(verifier).digest('base64url')};
+}
+
+function endSessionUrl(metadata, clientId, idToken) {
+  const url = new URL(metadata.end_session_endpoint);
+  url.searchParams.set('client_id', clientId);
+  if (idToken) url.searchParams.set('id_token_hint', idToken);
+  return url.href;
+}
+
+// The ID token comes straight from the token endpoint over TLS, which OpenID Connect Core 3.1.3.7
+// accepts in place of a signature check. The Worker verifies the access token itself.
+function verifyIdToken(token, {issuer, clientId, nonce, subject, now}) {
+  let claims;
+  try { claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url')); } catch { /* Checked below. */ }
+  check(claims?.iss === issuer && [claims.aud].flat().includes(clientId) &&
+    (claims.azp === undefined ? !Array.isArray(claims.aud) || claims.aud.length === 1 : claims.azp === clientId) &&
+    claims.exp * 1000 > now - 60000 && present(claims.sub));
+  if (nonce) check(claims.nonce === nonce);
+  if (subject) check(claims.sub === subject);
+  return claims.sub;
+}
+
+// Resolves with the code from the first callback that carries the expected state.
+async function listen({state, signal, message}) {
+  const {promise, resolve, reject} = Promise.withResolvers();
+  promise.catch(() => {}); // The caller may fail before it waits for the code.
+  let redirectUri;
+  const server = http.createServer((request, response) => {
+    const reply = (status, text = '') => response.writeHead(status, {
+      'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff', Connection: 'close'
+    }).end(text);
+    const {host} = new URL(redirectUri);
+    const [path, query] = request.url.split(/\?(.*)/s);
+    if (request.method !== 'GET' || request.headers.host !== host || path !== callbackPath) return reply(404);
+    const params = new URLSearchParams(query);
+    const code = params.get('code'), error = params.get('error');
+    // Another local process or page can reach this port, so an unknown state must not end the attempt.
+    if (params.get('state') !== state || (!code && !error)) return reply(400);
+    reply(200, message);
+    if (error) reject(new SsoError(error === 'access_denied' ? 'cancelled' : 'failed'));
+    else resolve(code);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  redirectUri = 'http://127.0.0.1:' + server.address().port + callbackPath;
+  const abort = () => reject(signal.reason);
+  if (signal.aborted) abort();
+  else signal.addEventListener('abort', abort, {once: true});
+  return {redirectUri, code: promise, close: () => server.close()};
+}
+
+// Tokens stay in main-process memory. The browser keeps the Core session that Blasto apps share.
+function createCoreSso({openExternal, clientId = contract.clientId, onChange = () => {}, fetchImpl = fetch,
+  now = Date.now, timeout = 300000}) {
+  let session, pending, active = false;
+
+  const within = signal => AbortSignal.any([AbortSignal.timeout(15000), ...(signal ? [signal] : [])]);
+
+  async function discover(coreUrl, signal) {
+    const issuer = coreIssuer(coreUrl);
+    try {
+      const response = await fetchImpl(issuer + contract.discovery,
+        {redirect: 'error', headers: {Accept: 'application/json'}, signal: within(signal)});
+      check(response.ok);
+      return validateDiscovery(await response.json(), issuer);
+    } catch { throw new SsoError('invalid_core'); }
+  }
+
+  async function exchange(metadata, grant, expected, signal) {
+    const response = await fetchImpl(metadata.token_endpoint, {
+      method: 'POST', redirect: 'error', signal: within(signal), headers: {Accept: 'application/json'},
+      body: new URLSearchParams({...grant, client_id: clientId})
+    });
+    const data = await response.json();
+    check(response.ok, data?.error === 'invalid_grant' ? 'expired' : 'failed');
+    check(present(data.access_token) && /^bearer$/i.test(data.token_type));
+    // A refresh response may omit the ID token, but sign-in may not.
+    check(present(data.id_token) || expected.subject);
+    const subject = data.id_token
+      ? verifyIdToken(data.id_token, {issuer: metadata.issuer, clientId, now: now(), ...expected}) : expected.subject;
+    const lifetime = (data.expires_in > 0 ? data.expires_in : 300) * 1000;
+    return {
+      metadata, subject, accessToken: data.access_token,
+      ...(data.id_token && {idToken: data.id_token}),
+      ...(data.refresh_token && {refreshToken: data.refresh_token}),
+      expiresAt: now() + lifetime, refreshAt: now() + lifetime - Math.min(60000, lifetime / 2)
+    };
+  }
+
+  function update(next) {
+    session = next;
+    if (next) active = true;
+    onChange(Boolean(next));
+  }
+
+  async function signIn(coreUrl, message) {
+    cancel();
+    const attempt = pending = new AbortController();
+    const {signal} = attempt;
+    const timer = setTimeout(() => attempt.abort(new SsoError('timeout')), timeout);
+    let listener;
+    try {
+      const metadata = await discover(coreUrl, signal);
+      const state = random(), nonce = random(), {verifier, challenge} = pkce();
+      listener = await listen({state, signal, message});
+      const url = new URL(metadata.authorization_endpoint);
+      for (const [key, value] of Object.entries({
+        response_type: 'code', client_id: clientId, redirect_uri: listener.redirectUri, scope: contract.scope,
+        state, nonce, code_challenge: challenge, code_challenge_method: contract.codeChallengeMethod,
+        // Core signs the surface into the token, and the Worker binds the session to it.
+        surface: contract.surface
+      })) url.searchParams.set(key, value);
+      signal.throwIfAborted();
+      await openExternal(url.href);
+      const code = await listener.code;
+      const next = await exchange(metadata, {
+        grant_type: 'authorization_code', code, redirect_uri: listener.redirectUri, code_verifier: verifier
+      }, {nonce}, signal);
+      signal.throwIfAborted();
+      update(next);
+      return {ok: true};
+    } catch (error) {
+      const reason = signal.aborted ? signal.reason : error;
+      return {ok: false, code: reason instanceof SsoError && reason.code !== 'expired' ? reason.code : 'failed'};
+    } finally {
+      clearTimeout(timer);
+      listener?.close();
+      if (pending === attempt) pending = undefined;
+    }
+  }
+
+  function cancel() {
+    pending?.abort(new SsoError('cancelled'));
+  }
+
+  async function renew(current) {
+    if (!current.refreshToken && now() < current.expiresAt) return;
+    try {
+      check(current.refreshToken, 'expired');
+      const next = await exchange(current.metadata,
+        {grant_type: 'refresh_token', refresh_token: current.refreshToken}, {subject: current.subject});
+      if (session === current) Object.assign(current, next);
+    } catch (error) {
+      if (session !== current) return;
+      // Core refuses the grant once the person signs out in any Blasto app. Keep it through an outage.
+      if (error.code === 'expired') update(undefined);
+      else if (now() >= current.expiresAt) throw error;
+    }
+  }
+
+  // Core rotates refresh tokens, so concurrent requests share one renewal.
+  async function credentials() {
+    const current = session;
+    if (!current) return null;
+    if (now() >= current.refreshAt) {
+      await (current.renewal ??= renew(current).finally(() => { current.renewal = undefined; }));
+    }
+    return session === current ? {origin: current.metadata.issuer, token: current.accessToken} : null;
+  }
+
+  async function signOut() {
+    cancel();
+    const current = session;
+    if (!current) return {ok: true};
+    const {metadata, idToken} = current;
+    update(undefined);
+    let ended = false;
+    try {
+      const response = await fetchImpl(endSessionUrl(metadata, clientId, idToken), {redirect: 'manual', signal: within()});
+      ended = response.status < 400;
+    } catch { /* The browser can still end the session. */ }
+    try {
+      // The browser has its own Core cookies. Windows caps this URL at 2081 characters, so leave out the token.
+      await openExternal(endSessionUrl(metadata, clientId));
+      ended = true;
+    } catch { /* Core may already have confirmed. */ }
+    return ended ? {ok: true} : {ok: false, code: 'sign_out'};
+  }
+
+  return {
+    signIn, signOut, cancel, credentials,
+    get signedIn() { return Boolean(session); },
+    // Stays true after sign-out so that the launch session cannot quietly take over.
+    get active() { return active; }
+  };
+}
+
+module.exports = {createCoreSso, coreIssuer, validateDiscovery, pkce, endSessionUrl};

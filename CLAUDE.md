@@ -6,4 +6,6 @@ The main process calls the Worker in `blastoinc/command-center` through the [v1 
 
 Distribute compiled output only. Packages contain the minified `dist-app/` bundle and approved runtime assets, never raw source, source maps, tests or specs. Keep `scripts/verify-compiled.mjs` passing in CI and before every artifact upload.
 
+For Core sign-in, follow the `sso` block in the service spec and contract. Keep [src/core-sso.js](src/core-sso.js) in the main process with PKCE S256, the system browser and the `http://127.0.0.1:<port>/auth/callback` loopback. Hold tokens in memory, sign out through `end_session_endpoint` and keep the launch sessions working.
+
 For Trust & Guardrails, follow the optional Core v1 block in the service spec and contract. Keep discovery separate from Worker availability, use the desktop surface, localize error codes and preserve one-time confirmations. Simulations must never dispatch, reserve usage or retry writes. Never expose a bearer or lease token over IPC.
