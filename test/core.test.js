@@ -1,6 +1,8 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
 const {ControlPlane}=require('../preview/control-plane');
 const rules=require('../preview/standards-engine');
 const {categories}=require('../preview/bot-control');
@@ -250,7 +252,7 @@ test('AC-5.1 AC-5.2 AC-5.3 AC-5.4 AC-5.5 AC-5.6 adaptive modules, activation and
   }
 });
 test('AC-1.1 official application names and shared model',()=>{
-  const spec=require('../spec/service.json');
+  const spec=JSON.parse(fs.readFileSync(path.join(__dirname,'../spec/service.blastospec'),'utf8'));
   assert.deepEqual(Object.values(spec.surfaces).map(x=>x.name),['Command Center','Command Center Mobile','Command Center Web']);
   assert.equal(spec.ai.model_id,MODEL);
 });
