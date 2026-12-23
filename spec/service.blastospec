@@ -17,6 +17,16 @@
     "mobile": {"name":"Command Center Mobile","platforms":["iOS","Android","CarPlay"]},
     "web": {"name":"Command Center Web","platforms":["Browser"],"runtime":"Cloudflare Workers"}
   },
+  "distribution": {
+    "contents": "compiled-only",
+    "entry": "dist-app/main.js",
+    "minified": true,
+    "sourceMaps": false,
+    "ships": ["dist-app/","docs/en.md","docs/es.md","LICENSE","package.json"],
+    "excluded": ["src/","preview/","contracts/","test/","spec/","scripts/","source maps"],
+    "bundle": "scripts/bundle-app.mjs",
+    "verify": "scripts/verify-compiled.mjs"
+  },
   "ai": {"model_id":"astra-6.3-ultra","env":"ASTRA_MODEL_ID","fallback":false,"gateway":"/api/chief-of-staff/turn"},
   "sso": {
     "repository": "blastoinc/core",
@@ -34,7 +44,7 @@
   },
   "trust_guardrails": {
     "repository": "blastoinc/core",
-    "contract": "spec/trust-guardrails.blasto.json",
+    "contract": "spec/trust-guardrails.blasto.blastospec",
     "discovery": "GET /api/capabilities",
     "field": "capabilities.trust_guardrails",
     "api_version": "v1",

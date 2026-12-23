@@ -50,7 +50,7 @@ find src preview test scripts -type f \( -name '*.js' -o -name '*.mjs' \) -exec 
 
 GitHub Actions checks the specs, installs dependencies, runs the syntax checks, and runs the tests on pushes and pull requests. CI does not deploy or release the app.
 
-The [service spec](spec/service.json) records the desktop identity, upstream routes, roles, and standards. The [localization spec](spec/i18n.json) points to the [English and Spanish catalogs](preview/locales). Update the contract and service routes together when adopting an API change.
+The [service spec](spec/service.blastospec) records the desktop identity, upstream routes, roles, and standards. The [localization spec](spec/i18n.blastospec) points to the [English and Spanish catalogs](preview/locales). Update the contract and service routes together when adopting an API change.
 
 ### Packages and signing
 

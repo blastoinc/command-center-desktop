@@ -31,7 +31,7 @@ function scan(directory) {
       continue;
     }
     const source = read(file);
-    if (file.endsWith('.json')) JSON.parse(source);
+    if (/\.(json|blastospec)$/.test(file)) JSON.parse(source);
     if (source.includes('\0')) continue;
     checkPaths(file, source);
     assert(!source.includes('\u2014'), file + ' contains an em dash');
@@ -45,8 +45,8 @@ function scan(directory) {
 }
 scan('.');
 
-const service = json('spec/service.json');
-const i18n = json('spec/i18n.json');
+const service = json('spec/service.blastospec');
+const i18n = json('spec/i18n.blastospec');
 const repository = 'blastoinc/command-center-desktop';
 assert.equal(service.schema, 'blasto.service.v5');
 assert.equal(service.version, 5);
