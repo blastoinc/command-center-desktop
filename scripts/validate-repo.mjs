@@ -10,7 +10,7 @@ process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const read = file => readFileSync(file, 'utf8');
 const json = file => JSON.parse(read(file));
 const banned = ['blasto' + '333', 'fore' + 'man'];
-const ignored = new Set(['.git', 'node_modules', 'build', 'dist', 'out', 'coverage']);
+const ignored = new Set(['.git', 'node_modules', 'build', 'dist', 'dist-app', 'out', 'coverage']);
 
 function checkPaths(file, source) {
   const paths = source.replace(/\\+/g, '/');

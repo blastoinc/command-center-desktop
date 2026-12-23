@@ -7,6 +7,8 @@ on:
       - package.json
       - packaging/**
       - scripts/build.mjs
+      - scripts/bundle-app.mjs
+      - scripts/verify-compiled.mjs
       - scripts/verify-windows.ps1
       - scripts/windows-sign-hook.js
   workflow_dispatch:
@@ -39,6 +41,9 @@ jobs:
       - &install
         run: npm install --no-audit --no-fund
       - run: node scripts/build.mjs
+      - &verify
+        name: Verify that the package is compiled only
+        run: node scripts/verify-compiled.mjs --dir dist-app --asar dist
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: unsigned-${{ runner.os }}
@@ -69,6 +74,7 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: node scripts/build.mjs --sign
+      - *verify
       - &upload-signed
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -90,6 +96,7 @@ jobs:
           LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
           LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_GPG_FINGERPRINT }}
         run: node scripts/build.mjs --sign
+      - *verify
       - *upload-signed
 
   sign-windows:
@@ -113,6 +120,7 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           AZURE_SIGNER_NAME: ${{ secrets.AZURE_SIGNER_NAME }}
         run: node scripts/build.mjs --sign prepare
+      - *verify
       - name: Log in to Azure with OIDC
         env:
           AZURE_CORE_OUTPUT: none
