@@ -30,7 +30,7 @@
   "ai": {"model_id":"astra-6.3-ultra","env":"ASTRA_MODEL_ID","fallback":false,"gateway":"/api/chief-of-staff/turn"},
   "trust_guardrails": {
     "repository": "blastoinc/core",
-    "contract": "spec/trust-guardrails.blasto.json",
+    "contract": "spec/trust-guardrails.blasto.blastospec",
     "discovery": "GET /api/capabilities",
     "field": "capabilities.trust_guardrails",
     "api_version": "v1",
