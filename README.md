@@ -44,6 +44,6 @@ The [service spec](spec/service.json) records the desktop identity, upstream rou
 
 ### Packages and signing
 
-After `npm install`, `npm run build` packages the app for the current platform in `dist/`. The packages are unsigned unless signing is requested. The [Desktop packages](.github/workflows/packages.yml) workflow does the same on macOS, Windows, and Linux. Pull requests that change packaging build unsigned packages. To sign, run the workflow from `main` with **sign** checked. It fails if a credential is missing.
+After `npm install`, `npm run build` minifies the app into `dist-app/` and packages it for the current platform in `dist/`. Packages never contain raw source, source maps, tests or specs, and the workflow checks this before uploading them. The packages are unsigned unless signing is requested. The [Desktop packages](.github/workflows/packages.yml) workflow does the same on macOS, Windows, and Linux. Pull requests that change packaging build unsigned packages. To sign, run the workflow from `main` with **sign** checked. It fails if a credential is missing.
 
 See [code signing setup](docs/signing.md) for the credentials on each platform and [distribution](docs/distribution.md) for the public download path.

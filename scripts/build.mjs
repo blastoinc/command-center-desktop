@@ -4,6 +4,7 @@ import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {bundle} from './bundle-app.mjs';
 
 const usage = 'Usage: node scripts/build.mjs [--sign]. On Windows: --sign prepare, then --sign package.';
 
@@ -129,7 +130,10 @@ function main() {
 
   // The Azure action signs between the two Windows stages, so only the first one needs the settings.
   if (sign && stage !== 'package') checkCredentials(platform, env);
-  if (stage !== 'package') rmSync(dist, {recursive: true, force: true});
+  if (stage !== 'package') {
+    rmSync(dist, {recursive: true, force: true});
+    bundle(clean);
+  }
 
   if (!sign) {
     electronBuilder([], {...clean, CSC_IDENTITY_AUTO_DISCOVERY: 'false'});

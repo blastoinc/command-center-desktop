@@ -1,13 +1,20 @@
 appId: dev.blasto.command.center
 productName: Command Center
 asar: true
+extraMetadata:
+  main: dist-app/main.js
 files:
-  - src/**/*
+  - dist-app/**/*
   - docs/en.md
   - docs/es.md
+  - LICENSE
   - package.json
-  - preview/**/*
-  - contracts/api-v1.json
+  - "!**/*.map"
+  - "!src/**/*"
+  - "!preview/**/*"
+  - "!test/**/*"
+  - "!spec/**/*"
+  - "!scripts/**/*"
 protocols:
   - name: Command Center
     schemes: [blasto-command-center]

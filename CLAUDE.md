@@ -4,4 +4,6 @@ Follow [AGENTS.md](AGENTS.md) and the [review commands](README.md#development) f
 
 The main process calls the Worker in `blastoinc/command-center` through the [v1 contract](contracts/api-v1.json). Keep the session private to that process. Keep deterministic actions independent of Astra and the local preview independent of any other checkout. Preserve the BlastoSpec v5 files, literal product names, formal Spanish, and frozen English and Spanish help.
 
+Distribute compiled output only. Packages contain the minified `dist-app/` bundle and approved runtime assets, never raw source, source maps, tests or specs. Keep `scripts/verify-compiled.mjs` passing in CI and before every artifact upload.
+
 For Trust & Guardrails, follow the optional Core v1 block in the service spec and contract. Keep discovery separate from Worker availability, use the desktop surface, localize error codes and preserve one-time confirmations. Simulations must never dispatch, reserve usage or retry writes. Never expose a bearer or lease token over IPC.
