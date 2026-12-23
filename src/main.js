@@ -12,6 +12,9 @@ const roles=['owner','admin','store_manager','team_lead','operator','viewer'];
 function localeForOS(value){
   return /^es/i.test(value)?'es':'en';
 }
+function coreOriginForEnv(env){
+  return env.CORE_URL||env.BLASTO_CORE_URL;
+}
 function deepLink(value){
   return /^blasto-command-center:\/\/(home|chief|attention|help)\/?$/.exec(value)?.[1];
 }
@@ -74,7 +77,7 @@ function launch(e){
   const local=!app.isPackaged&&process.env.COMMAND_CENTER_PREVIEW==='1';
   const origin=process.env.COMMAND_CENTER_URL;
   const api=local?null:createApiClient({origin,session:process.env.COMMAND_CENTER_SESSION,
-    coreOrigin:process.env.BLASTO_CORE_URL,coreSession:process.env.BLASTO_CORE_SESSION});
+    coreOrigin:coreOriginForEnv(process.env),coreSession:process.env.BLASTO_CORE_SESSION});
   // Keep the launch credential out of child process environments.
   delete process.env.COMMAND_CENTER_SESSION;
   delete process.env.BLASTO_CORE_SESSION;
@@ -148,5 +151,5 @@ function launch(e){
     win.loadFile(page);
   });
 }
-module.exports={shortcut,bridge,badges,preview,deepLink,launch,localeForOS};
+module.exports={shortcut,bridge,badges,preview,deepLink,launch,localeForOS,coreOriginForEnv};
 if(require.main===module) launch(require('electron'));

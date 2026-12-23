@@ -10,7 +10,9 @@ The Worker authorizes each action. Review the scope and impact of a sensitive ac
 
 ## Trust & Guardrails
 
-Command Center checks `capabilities.trust_guardrails` at `GET /api/capabilities` on the configured origin. Each control requires its Core v1 flag. For a separate Core installation, set both `BLASTO_CORE_URL` (HTTPS) and `BLASTO_CORE_SESSION` (a Core bearer for the same user and workspace). Providing only one disables the integration. Core enforces `fleet:manage`, MFA and owner checks. Preview and older installations keep their existing controls.
+Command Center checks `capabilities.trust_guardrails` at `GET /api/capabilities` on the configured origin. Each control requires its Core v1 flag. Core enforces `fleet:manage`, MFA and owner checks. Preview and older installations keep their existing controls.
+
+For a separate Core installation, set both `CORE_URL` (the HTTPS origin) and `BLASTO_CORE_SESSION` (a Core bearer for the same user and workspace). Command Center falls back to `BLASTO_CORE_URL` when `CORE_URL` is unset or empty. Providing only the URL or only the session disables the integration.
 
 Open **Trust & Guardrails** to review approvals, set UTC daily and monthly limits, inspect or export audit records, manage task leases and review circuit breakers. Usage and breakers refresh while their views are open. Lease verification uses tokens kept in memory for this session until expiry or revocation. A known lease ID can also be revoked directly.
 

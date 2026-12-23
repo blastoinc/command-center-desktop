@@ -1,7 +1,15 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {bridge,preview,badges,shortcut,deepLink,localeForOS}=require('../src/main');
+const {bridge,preview,badges,shortcut,deepLink,localeForOS,coreOriginForEnv}=require('../src/main');
+test('Core prefers CORE_URL and falls back to BLASTO_CORE_URL',()=>{
+  const current='https://core.example',legacy='https://legacy.example';
+  assert.equal(coreOriginForEnv({CORE_URL:current}),current);
+  assert.equal(coreOriginForEnv({CORE_URL:current,BLASTO_CORE_URL:legacy}),current);
+  assert.equal(coreOriginForEnv({BLASTO_CORE_URL:legacy}),legacy);
+  assert.equal(coreOriginForEnv({CORE_URL:'',BLASTO_CORE_URL:legacy}),legacy);
+  assert.equal(coreOriginForEnv({}),undefined);
+});
 test('OS locale maps Spanish variants to es and falls back to en',()=>{
   for(const value of ['es','es-MX','ES-419','es_ES']) assert.equal(localeForOS(value),'es');
   for(const value of ['en-GB','fr-FR','',undefined]) assert.equal(localeForOS(value),'en');
