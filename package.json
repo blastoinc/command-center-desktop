@@ -4,14 +4,15 @@
   "version": "1.0.0",
   "private": true,
   "description": "Command Center",
-  "author": "Blasto Inc.",
+  "author": "Blasto Inc. <support@blasto.dev>",
+  "homepage": "https://blasto.dev",
   "main": "src/main.js",
   "type": "commonjs",
   "engines": { "node": "22.x" },
   "scripts": {
-    "lint:syntax": "node --check src/main.js && node --check src/api-client.js && node --check src/preload.js && node --check src/renderer/app.js && node --check src/renderer/panels.js && node --check src/trust.js && node --check src/renderer/trust.js",
+    "lint:syntax": "node --check src/main.js && node --check src/api-client.js && node --check src/preload.js && node --check src/renderer/app.js && node --check src/renderer/panels.js && node --check src/trust.js && node --check src/renderer/trust.js && node --check scripts/build.mjs && node --check scripts/windows-sign-hook.js",
     "test": "node --test test/*.test.js",
-    "build": "electron-builder",
+    "build": "node scripts/build.mjs",
     "start": "electron ."
   },
   "devDependencies": {
