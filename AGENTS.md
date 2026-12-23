@@ -4,6 +4,8 @@ This repository contains the Electron client for macOS, Windows, and Linux. Work
 
 Keep calls to the Worker in `blastoinc/command-center` behind [src/api-client.js](src/api-client.js) and the [v1 contract](contracts/api-v1.json). Preserve HTTPS, redirect rejection, sandboxing, and IPC sender validation. Keep credentials out of the renderer, source, fixtures, and logs. The Worker owns authorization, confirmation, and model selection.
 
+Treat Core sign-in as optional and keep `COMMAND_CENTER_SESSION` working without it. Keep the `sso` blocks in the service spec and v1 contract aligned. Accept only HTTPS Core endpoints on the issuer's origin, reject redirects in discovery and token requests, and check state, nonce and the ID token claims. Always request the `desktop` surface. Keep access, refresh and ID tokens in main-process memory and return only state and error codes over IPC. After a Core sign-in, never fall back to a launch session. Test discovery, the callback, refresh, sign-out and the launch session.
+
 Keep preview self-contained and limited to unpackaged builds. When refreshing the vendored modules, preserve the role and scope tests. Test changes to resource visibility across tenants, stores, teams, products, audit records, conversations, and handoffs.
 
 Ship only compiled output to customers. [scripts/bundle-app.mjs](scripts/bundle-app.mjs) minifies the app into `dist-app/`, which ships with the frozen help, `LICENSE` and `package.json`. Never package `src/`, `preview/`, `contracts/`, `test/`, `spec/`, `scripts/` or source maps. Keep [scripts/verify-compiled.mjs](scripts/verify-compiled.mjs) in CI and in every packaging job before upload, and update its file list with the bundle. Keep `npm start` and the tests running from `src/`.

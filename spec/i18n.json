@@ -8,6 +8,10 @@
   "register":{"es-ES":"usted"},
   "keyParity":true,
   "placeholderParity":true,
+  "sso":{
+    "catalogPrefix":"sso_",
+    "errors":"Translate sso_error_ codes. Never display Core or network messages."
+  },
   "trust_guardrails":{
     "catalogPrefix":"trust_",
     "numbers":"Locale-aware counts, percentages and USD amounts with up to six decimals",

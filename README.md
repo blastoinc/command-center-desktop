@@ -8,11 +8,21 @@ The launching environment supplies a trusted HTTPS origin in `COMMAND_CENTER_URL
 
 The Worker authorizes each action. Review the scope and impact of a sensitive action before confirming it. The main process listens for refresh signals at `/api/sync/stream` and reconnects after interruptions. The renderer requests a fresh view on each signal and every 30 seconds.
 
+## Blasto Core sign-in
+
+When the Worker reports `sso_enabled`, the header shows **Sign in with Blasto Core**. Core opens in the system browser, so one login works across Blasto apps. The app fills in the Core URL from the Worker's sign-in redirect or `CORE_URL`, and it can be edited. Sign-in uses an authorization code with PKCE S256 and returns to `http://127.0.0.1:<port>/auth/callback`.
+
+`COMMAND_CENTER_URL` is still required. `COMMAND_CENTER_SESSION` is optional with Core sign-in. After a Core sign-in, the Core token replaces both launch sessions until the app restarts. Tokens stay in main-process memory and are renewed before they expire.
+
+**Sign out of all Blasto apps** clears the local tokens, ends the Core session and opens the Core sign-out page to clear the browser session. A sign-out in another app takes effect here when Core refuses the next token renewal, or sooner if the Worker rejects the token.
+
+Core needs a public client named `command-center-desktop` for the `command_center` app, with the redirect URI `http://127.0.0.1:*/auth/callback`. The Worker must accept that client ID in `SSO_CLIENT_ID`. Set `BLASTO_CORE_CLIENT_ID` in the launching environment to use another ID.
+
 ## Trust & Guardrails
 
 Command Center checks `capabilities.trust_guardrails` at `GET /api/capabilities` on the configured origin. Each control requires its Core v1 flag. Core enforces `fleet:manage`, MFA and owner checks. Preview and older installations keep their existing controls.
 
-For a separate Core installation, set both `CORE_URL` (the HTTPS origin) and `BLASTO_CORE_SESSION` (a Core bearer for the same user and workspace). Command Center falls back to `BLASTO_CORE_URL` when `CORE_URL` is unset or empty. Providing only the URL or only the session disables the integration.
+For a separate Core installation, set both `CORE_URL` (the HTTPS origin) and `BLASTO_CORE_SESSION` (a Core bearer for the same user and workspace). Command Center falls back to `BLASTO_CORE_URL` when `CORE_URL` is unset or empty. Providing only the URL or only the session disables the integration. After a Core sign-in, the Core token is used instead of `BLASTO_CORE_SESSION`.
 
 Open **Trust & Guardrails** to review approvals, set UTC daily and monthly limits, inspect or export audit records, manage task leases and review circuit breakers. Usage and breakers refresh while their views are open. Lease verification uses tokens kept in memory for this session until expiry or revocation. A known lease ID can also be revoked directly.
 

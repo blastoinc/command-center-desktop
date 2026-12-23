@@ -4,6 +4,7 @@ const fs=require('node:fs');
 const {pathToFileURL}=require('node:url');
 const {ControlPlane}=require('../preview/control-plane');
 const {createApiClient}=require('./api-client');
+const {createCoreSso}=require('./core-sso');
 const shortcut='CommandOrControl+Shift+Space';
 const page=path.join(__dirname,'renderer/index.html');
 const protocol='blasto-command-center';
@@ -25,7 +26,7 @@ function preview(){
     product_scope:['vibe'],status:'needs_approval',pending_approvals:1,current_objective:'QA',last_heartbeat_at:new Date().toISOString()});
   return plane;
 }
-function bridge({plane,request,trust,clearTrust,saveAudit,notify=()=>{},defaultLocale='en'}){
+function bridge({plane,request,sso,discoverSso,coreUrl,trust,clearTrust,saveAudit,notify=()=>{},defaultLocale='en'}){
   let locale=defaultLocale,role='owner',principal;
   return async function handle(method,route,body={}){
     if(method==='settings'){
@@ -38,6 +39,19 @@ function bridge({plane,request,trust,clearTrust,saveAudit,notify=()=>{},defaultL
       locale=selected;
       return {locale,labels:languages[locale],roles:plane?roles:[],role,
         help:fs.readFileSync(path.join(__dirname,'../docs',locale+'.md'),'utf8')};
+    }
+    if(method==='sso'){
+      if(plane||!sso) return {available:false,signedIn:false};
+      switch(route){
+        case 'status':{
+          const status=await discoverSso(locale);
+          return {available:status.available,signedIn:sso.signedIn,coreUrl:status.coreUrl||coreUrl};
+        }
+        case 'signIn': return sso.signIn(body.coreUrl,languages[locale].sso_return);
+        case 'signOut': return sso.signOut();
+        case 'cancel': sso.cancel();return {ok:true};
+        default: throw Error();
+      }
     }
     if(method==='trust'){
       if(plane||!trust) return route==='discover'?{}:{ok:false,code:'unavailable'};
@@ -76,8 +90,12 @@ function launch(e){
   if(!app.requestSingleInstanceLock()){app.quit();return;}
   const local=!app.isPackaged&&process.env.COMMAND_CENTER_PREVIEW==='1';
   const origin=process.env.COMMAND_CENTER_URL;
+  const coreUrl=coreOriginForEnv(process.env);
+  let sessionChanged=()=>{};
+  const sso=local?null:createCoreSso({openExternal:url=>e.shell.openExternal(url),
+    clientId:process.env.BLASTO_CORE_CLIENT_ID||undefined,onChange:signedIn=>sessionChanged(signedIn)});
   const api=local?null:createApiClient({origin,session:process.env.COMMAND_CENTER_SESSION,
-    coreOrigin:coreOriginForEnv(process.env),coreSession:process.env.BLASTO_CORE_SESSION});
+    coreOrigin:coreUrl,coreSession:process.env.BLASTO_CORE_SESSION,sso});
   // Keep the launch credential out of child process environments.
   delete process.env.COMMAND_CENTER_SESSION;
   delete process.env.BLASTO_CORE_SESSION;
@@ -128,10 +146,16 @@ function launch(e){
       await fs.promises.writeFile(filePath,content,{mode:0o600});
       return true;
     };
-    const handle=bridge({plane:local?preview():null,...api,saveAudit,notify,defaultLocale});
+    const handle=bridge({plane:local?preview():null,...api,sso,coreUrl,saveAudit,notify,defaultLocale});
+    sessionChanged=signedIn=>{
+      api.clearTrust();api.disconnect();
+      if(signedIn){focus('refresh');return;}
+      notify([],{});
+      win.webContents.send('navigate','refresh');
+    };
     let streamLocale;
     const stream=async()=>{
-      try{
+      if(api.configured)try{
         await api.stream(streamLocale,()=>win.webContents.send('navigate','refresh'));
       }catch{/* Reconnect after sleep or network loss. */}
       if(!quitting)setTimeout(stream,1200);
@@ -143,7 +167,7 @@ function launch(e){
         const firstSettings=streamLocale===undefined;
         streamLocale=result.locale;
         menu(result.labels);
-        if(firstSettings&&api?.configured) void stream();
+        if(firstSettings&&api) void stream();
       }
       return result;
     });

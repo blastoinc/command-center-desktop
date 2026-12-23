@@ -81,6 +81,10 @@ assert.deepEqual(contract.requiredHeaders, {
 assert.deepEqual(contract.sse, {path: '/api/sync/stream', contentType: 'text/event-stream'});
 assert.deepEqual(contract.routes, service.routes);
 assert.deepEqual(contract.trust_guardrails, service.trust_guardrails);
+assert.deepEqual(contract.sso, service.sso);
+assert.equal(contract.sso.codeChallengeMethod, 'S256');
+assert.equal(contract.sso.surface, service.surface);
+assert.equal(contract.sso.redirectUri, 'http://127.0.0.1:{port}/auth/callback');
 for (const [flag, route] of Object.values(contract.trust_guardrails.routes)) {
   assert(service.trust_guardrails.flags.includes(flag));
   assert.match(route, /^(GET|PUT|POST) \/[\w:/-]+$/);

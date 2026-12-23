@@ -11,6 +11,20 @@
     "path": "/api/sync/stream",
     "contentType": "text/event-stream"
   },
+  "sso": {
+    "repository": "blastoinc/core",
+    "optional": true,
+    "status": ["/api/auth/sso/status","/api/auth/status","/api/auth/session"],
+    "enabledField": "sso_enabled",
+    "login": "/api/auth/sso/login",
+    "discovery": "/.well-known/openid-configuration",
+    "flow": "authorization_code",
+    "codeChallengeMethod": "S256",
+    "clientId": "command-center-desktop",
+    "scope": "openid profile email",
+    "surface": "desktop",
+    "redirectUri": "http://127.0.0.1:{port}/auth/callback"
+  },
   "trust_guardrails": {
     "repository": "blastoinc/core",
     "contract": "spec/trust-guardrails.blasto.json",
