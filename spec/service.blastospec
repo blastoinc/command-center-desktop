@@ -90,7 +90,7 @@
     "POST /api/standards/:id/evaluate","POST /api/standards/:id/exceptions","POST /api/standards/:id/remediate",
     "GET /api/attention","POST /api/attention/:id/resolve","POST /api/chief-of-staff/turn",
     "GET /api/sync/stream","POST /api/handoff/desk","POST /api/handoff/dismiss","GET /api/audit","GET /api/rbac/me",
-    "POST /api/confirm","POST /api/undo"
+    "POST /api/confirm","POST /api/undo","GET /api/profile/theme","PUT /api/profile/theme"
   ],
   "rbac": {
     "roles":["owner","admin","store_manager","team_lead","operator","viewer"],
@@ -106,5 +106,19 @@
     "operators":["eq","neq","gt","gte","lt","lte","in","not_in","contains","regex","exists","range"],
     "groups":["all","any","not"]
   },
-  "capabilities":["cross-app-switcher","calm-home","attention","sse","desk-handoff","adaptive-entitlements","audit","undo","help-assistant","core-sso","trust_guardrails"]
+  "theme": {
+    "setting": "theme_preference",
+    "values": ["system","light","dark"],
+    "default": "system",
+    "light": "06 Iridescent Horizon",
+    "dark": "03 Dusk Atelier",
+    "module": "command-center",
+    "control": "Settings shows System, Light and Dark. System follows the operating system.",
+    "cache": "Main process userData and renderer localStorage key blasto.theme_preference. Applied before first paint.",
+    "profile": ["GET /api/profile/theme","PUT /api/profile/theme"],
+    "core": "After a signed-in session, the Worker relays theme_preference to the Core profile. Tokens stay in the main process.",
+    "fallback": "Without Core, or when Core does not confirm, synced is false and the device cache keeps the choice.",
+    "kit": {"source":"blastoinc/branding/ui","version":"2.0.0","path":"src/renderer/brand"}
+  },
+  "capabilities":["cross-app-switcher","calm-home","attention","sse","desk-handoff","adaptive-entitlements","audit","undo","help-assistant","core-sso","trust_guardrails","theme"]
 }

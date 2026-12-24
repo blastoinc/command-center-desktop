@@ -8,7 +8,7 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
     if(text!=null) node.textContent=text;
     return node;
   }
-  const btn=(key,action)=>el('button',t(key),{type:'button',onclick:action});
+  const btn=(key,action)=>el('button',t(key),{type:'button',className:'btn btn-secondary',onclick:action});
   const raw=data=>el('pre',JSON.stringify(data,null,2));
   const label=(key,field)=>{
     const l=el('label',t(key));l.append(field);return l;
@@ -30,6 +30,8 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
   const trust=createTrustPanels({root,call,t,panel,el,btn,label,details,raw,select});
   async function run(path,input={},method='POST') {
     try {
+      root.hidden=false;
+      if(!root.querySelector('[role=status]')) root.append(el('p',t('trust_loading'),{role:'status'}));
       const reply=await call(method,path,input);
       if(reply.ok===false) {
         trust.blocked(reply,approval_id=>run(path,{...input,approval_id},method));

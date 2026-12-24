@@ -19,5 +19,6 @@
     "dates":"Localize UTC instants and Unix lease expiry seconds. Preserve UTC day and month bucket keys.",
     "errors":"Translate Core v1 codes. Never display raw error bodies."
   },
+  "theme":{"catalogPrefix":"theme_","control":"Show System, Light and Dark. Do not show concept names in the interface."},
   "catalogs":["preview/locales"]
 }

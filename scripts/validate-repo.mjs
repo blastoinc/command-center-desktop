@@ -34,8 +34,10 @@ function scan(directory) {
     if (/\.(json|blastospec)$/.test(file)) JSON.parse(source);
     if (source.includes('\0')) continue;
     checkPaths(file, source);
-    assert(!source.includes('\u2014'), file + ' contains an em dash');
+    const vendored = file.replace(/\\/g, '/').startsWith('src/renderer/brand/');
+    if (!vendored) assert(!source.includes('\u2014'), file + ' contains an em dash');
     assert(!banned.some(name => source.toLowerCase().includes(name)), file + ' contains retired branding');
+    assert(!source.toLowerCase().includes('blasto' + 'clean'), file + ' contains a retired product name');
     // The workflow title identifies the CI job group, not a product.
     const content = file === '.github/workflows/ci.yml'
       ? source.replace(/^name: Command Center\sDesktop$/m, '') : source;
@@ -59,6 +61,19 @@ assert.equal(service.surfaces.mobile.name, 'Command Center Mobile');
 assert.equal(service.surfaces.web.name, 'Command Center Web');
 assert.equal(json('package.json').productName, service.name);
 assert(read('src/renderer/index.html').includes('<title>Command Center</title>'));
+assert.match(read('src/renderer/index.html'), /data-module="command-center"/);
+assert.match(read('src/renderer/index.html'), /theme-head\.js/);
+assert.equal(service.theme.setting, 'theme_preference');
+assert.deepEqual(service.theme.values, ['system', 'light', 'dark']);
+assert.equal(service.theme.default, 'system');
+assert.equal(service.theme.light, '06 Iridescent Horizon');
+assert.equal(service.theme.dark, '03 Dusk Atelier');
+assert(service.routes.includes('GET /api/profile/theme'));
+assert(service.routes.includes('PUT /api/profile/theme'));
+assert.match(read('src/renderer/brand/blasto-ui.css'), /#F8F7FC/);
+assert.match(read('src/renderer/brand/blasto-ui.css'), /#141318/);
+assert.match(read('src/renderer/brand/blasto-ui.css'), /#7C3AED/);
+assert.match(read('src/renderer/brand/blasto-ui.css'), /#FF785A/);
 assert.match(read('electron-builder.yml'), /^productName: Command Center$/m);
 assert.equal(service.ai.model_id, 'astra-6.3-ultra');
 assert.equal(service.ai.model_id, ai.MODEL);
@@ -91,7 +106,7 @@ for (const [flag, route] of Object.values(contract.trust_guardrails.routes)) {
   assert.match(route, /^(GET|PUT|POST) \/[\w:/-]+$/);
 }
 assert.equal(new Set(service.routes).size, service.routes.length);
-for (const route of service.routes) assert.match(route, /^(GET|PATCH|POST) \/api\/[\w:/-]+$/);
+for (const route of service.routes) assert.match(route, /^(GET|PATCH|POST|PUT) \/api\/[\w:/-]+$/);
 for (const path of ['home', 'health', 'capabilities', 'rbac/me', 'bots', 'standards', 'audit', 'sync/stream', 'attention', 'entitlements', 'app-switcher']) {
   assert(service.routes.includes(['GET', '/api/' + path].join(' ')), path);
 }

@@ -9,7 +9,9 @@ const main='dist-app/main.js';
 const good=()=>({[main]:'main','dist-app/renderer/switcher.js':'switcher',
   ...Object.fromEntries(['command-center','core','vibe','pulse','bots','admin'].map(id=>['dist-app/renderer/repo-icons/'+id+'.svg','svg'])),'dist-app/preload.js':'preload','dist-app/renderer/index.html':'html',
   'dist-app/renderer/styles.css':'css','dist-app/renderer/trust.js':'trust','dist-app/renderer/panels.js':'panels',
-  'dist-app/renderer/app.js':'app','docs/en.md':'help','docs/es.md':'ayuda',LICENSE:'license',
+  'dist-app/renderer/app.js':'app','dist-app/renderer/theme-head.js':'theme',
+  'dist-app/renderer/brand/blasto-ui.css':'kitcss','dist-app/renderer/brand/blasto-ui.js':'kitjs',
+  'docs/en.md':'help','docs/es.md':'ayuda',LICENSE:'license',
   'package.json':JSON.stringify({main})});
 function pack(files){
   const root={files:{}},contents=[];

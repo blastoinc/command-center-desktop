@@ -30,9 +30,11 @@ Use **Emergency stop** to pause the selected scope. Reset all open breakers for 
 
 On a standard with drift, **Dry run** sends the planned remediation method, path and target as a `standards.remediate` simulation. Core determines its risk. Applying the standard remains a separate Worker operation with its existing confirmation checks.
 
-## Language, local preview and help
+## Language, theme, local preview and help
 
 Command Center uses Spanish when the OS locale starts with `es` and English otherwise. Selecting a language saves your preference and overrides the OS default.
+
+Appearance uses `theme_preference`: `system` (default, follows the operating system), `light` (06 Iridescent Horizon) or `dark` (03 Dusk Atelier). Open **Settings** for the System / Light / Dark control. The choice is cached on this device so the window does not flash the wrong theme at launch. After a signed-in session, Command Center reads and writes the same preference on the Blasto Core profile through the Worker. If Core does not confirm the write, the device cache keeps the choice.
 
 An unpackaged app launched with `COMMAND_CENTER_PREVIEW=1` uses the bundled [preview control plane](preview/control-plane.js). The sample workspace stays in memory and offers a role switcher. The assistant reports that it is unavailable without a provider. You can still inspect the queue and use the deterministic controls.
 

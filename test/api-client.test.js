@@ -23,10 +23,12 @@ test('remote bridge sends v1 JSON from the main process with the selected locale
   assert.deepEqual(await handle('GET', '/home'), {attention: []});
   await handle('POST', '/attention/rule-limit.store_4/resolve', {action: 'resolve'});
   await handle('PATCH', '/standards/limit', {name: 'Limit'});
+  await handle('PUT', '/profile/theme', {theme_preference: 'dark'});
   assert.deepEqual(calls.map(({url, method, body}) => [url, method, body]), [
     [origin + '/api/home', 'GET', undefined],
     [origin + '/api/attention/rule-limit.store_4/resolve', 'POST', '{"action":"resolve"}'],
-    [origin + '/api/standards/limit', 'PATCH', '{"name":"Limit"}']
+    [origin + '/api/standards/limit', 'PATCH', '{"name":"Limit"}'],
+    [origin + '/api/profile/theme', 'PUT', '{"theme_preference":"dark"}']
   ]);
   for (const call of calls) {
     assert.equal(call.redirect, 'error');

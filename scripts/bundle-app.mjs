@@ -19,7 +19,9 @@ export function bundle(env = process.env) {
   esbuild(['src/preload.js', ...node, '--outfile=dist-app/preload.js'], env);
   // The page loads these as classic scripts that share globals, so minify each one without bundling.
   esbuild(['src/renderer/switcher.js', 'src/renderer/trust.js', 'src/renderer/panels.js', 'src/renderer/app.js', 'src/renderer/styles.css',
-    '--outdir=dist-app/renderer'], env);
+    'src/renderer/theme-head.js', '--outdir=dist-app/renderer'], env);
+  mkdirSync(join(root, 'dist-app/renderer/brand'));
+  esbuild(['src/renderer/brand/blasto-ui.js', 'src/renderer/brand/blasto-ui.css', '--outdir=dist-app/renderer/brand'], env);
   mkdirSync(join(root, 'dist-app/renderer/repo-icons'));
   for (const id of ['command-center','core','vibe','pulse','bots','admin']) {
     const file = 'renderer/repo-icons/' + id + '.svg';

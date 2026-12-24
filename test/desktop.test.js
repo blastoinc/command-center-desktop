@@ -10,6 +10,22 @@ test('Core prefers CORE_URL and falls back to BLASTO_CORE_URL',()=>{
   assert.equal(coreOriginForEnv({CORE_URL:'',BLASTO_CORE_URL:legacy}),legacy);
   assert.equal(coreOriginForEnv({}),undefined);
 });
+test('theme preference defaults to system and caches light or dark',()=>{
+  const {theme}=require('../src/main');
+  const fs=require('node:fs');
+  const os=require('node:os');
+  const path=require('node:path');
+  assert.equal(theme.normalize('sepia'),'system');
+  assert.equal(theme.resolve('system',true),'dark');
+  assert.equal(theme.resolve('light',true),'light');
+  assert.equal(theme.background('dark'),'#141318');
+  assert.equal(theme.background('light'),'#F8F7FC');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cc-theme-'));
+  assert.equal(theme.readCache(dir),'system');
+  assert.equal(theme.writeCache(dir,'dark'),'dark');
+  assert.equal(theme.readCache(dir),'dark');
+  fs.rmSync(dir,{recursive:true,force:true});
+});
 test('OS locale maps Spanish variants to es and falls back to en',()=>{
   for(const value of ['es','es-MX','ES-419','es_ES']) assert.equal(localeForOS(value),'es');
   for(const value of ['en-GB','fr-FR','',undefined]) assert.equal(localeForOS(value),'en');
