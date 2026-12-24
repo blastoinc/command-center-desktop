@@ -1,0 +1,71 @@
+{
+  "version": 5,
+  "kind": "service",
+  "service": "cc-trust",
+  "repo": "blastoinc/command-center-desktop",
+  "revision": 1,
+  "purpose": "Call optional Core Trust and Guardrails from Command Center after capability discovery, keeping lease tokens in main-process memory.",
+  "runtime": ["electron-main", "node"],
+  "compatibility": {
+    "policy": "additive-only",
+    "min_client_api_version": "v1",
+    "supports_unupdated_clients": true,
+    "rules": [
+      "Keep trust routes aligned with spec/service.blastospec and contracts/api-v1.json.",
+      "Require discovered v1 flags for each control."
+    ]
+  },
+  "invariants": [
+    {"id": "optional-trust", "rule": "Treat Trust and Guardrails as optional. Older installations keep Worker controls.", "severity": "must"},
+    {"id": "discover-v1", "rule": "Enable a control only when GET /api/capabilities reports trust_guardrails v1, base /api/trust and that flag true.", "severity": "must"},
+    {"id": "flag-gate", "rule": "Return unavailable when the matching flag is missing. Undo also requires the audit flag.", "severity": "must"},
+    {"id": "lease-memory", "rule": "Keep lease tokens in main-process memory until expiry or revocation. Never send them over IPC.", "severity": "must"},
+    {"id": "strip-secrets", "rule": "Strip lease_token, authorization, access_token, session, password and api_key from IPC results.", "severity": "must"},
+    {"id": "localize-codes", "rule": "Return Core v1 error codes only. Never display raw Core bodies.", "severity": "must"},
+    {"id": "dry-run", "rule": "A standards dry run posts standards.remediate as a simulation and never remediates.", "severity": "must"},
+    {"id": "resume-reason", "rule": "Resume a kill switch and reset a breaker only with a non-empty reason.", "severity": "must"},
+    {"id": "configured-origin", "rule": "Use only the configured HTTPS Core origin for the session. After Core sign-in, use the Core token.", "severity": "must"}
+  ],
+  "provides": [],
+  "consumes": [
+    {
+      "service": "core",
+      "interface": "core.trust.v1",
+      "api_version": "v1",
+      "required_capabilities": ["trust_guardrails"],
+      "required_endpoints": [
+        {"method": "GET", "path": "/api/capabilities"},
+        {"method": "GET", "path": "/api/trust/approvals"},
+        {"method": "POST", "path": "/api/trust/approvals/{id}/approve"},
+        {"method": "POST", "path": "/api/trust/approvals/{id}/deny"},
+        {"method": "GET", "path": "/api/trust/caps"},
+        {"method": "PUT", "path": "/api/trust/caps"},
+        {"method": "GET", "path": "/api/trust/usage"},
+        {"method": "GET", "path": "/api/trust/audit"},
+        {"method": "GET", "path": "/api/trust/audit/export"},
+        {"method": "POST", "path": "/api/trust/audit/{id}/undo"},
+        {"method": "POST", "path": "/api/trust/leases"},
+        {"method": "POST", "path": "/api/trust/leases/verify"},
+        {"method": "POST", "path": "/api/trust/leases/{id}/revoke"},
+        {"method": "GET", "path": "/api/trust/kill-switch"},
+        {"method": "POST", "path": "/api/trust/kill-switch/pause"},
+        {"method": "POST", "path": "/api/trust/kill-switch/resume"},
+        {"method": "POST", "path": "/api/trust/dry-run"},
+        {"method": "GET", "path": "/api/trust/breakers"},
+        {"method": "POST", "path": "/api/trust/breakers/{id}/reset"}
+      ],
+      "fallback_behavior": "Leave Worker features available when Core is missing, older or unreachable."
+    }
+  ],
+  "architecture": {
+    "auth": {
+      "mechanisms": ["Bearer Core session", "Bearer Core access token"],
+      "rbac_scopes": ["fleet:manage"],
+      "mfa_methods": ["Core MFA challenge"],
+      "invariants": [
+        "Send X-Blasto-Surface desktop on Core calls.",
+        "Core enforces tenant, owner, MFA, risk and usage checks."
+      ]
+    }
+  }
+}

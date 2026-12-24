@@ -2,7 +2,7 @@
 
 Follow [AGENTS.md](AGENTS.md) and the [review commands](README.md#development) for this Electron client on macOS, Windows, and Linux. Run dependency-free checks with Node 22. GitHub Actions installs dependencies and runs syntax checks and tests.
 
-The main process calls the Worker in `blastoinc/command-center` through the [v1 contract](contracts/api-v1.json). Keep the session private to that process. Keep deterministic actions independent of Astra and the local preview independent of any other checkout. Preserve the BlastoSpec v5 files [spec/service.blastospec](spec/service.blastospec) and [spec/i18n.blastospec](spec/i18n.blastospec), literal product names, formal Spanish, and frozen English and Spanish help.
+The main process calls the Worker in `blastoinc/command-center` through the [v1 contract](contracts/api-v1.json). Keep the session private to that process. Keep deterministic actions independent of Astra and the local preview independent of any other checkout. Preserve the BlastoSpec v5 files [spec/service.blastospec](spec/service.blastospec) and [spec/i18n.blastospec](spec/i18n.blastospec), the per-module specs under `spec/`, literal product names, formal Spanish, and frozen English and Spanish help.
 
 Distribute compiled output only. Packages contain the minified `dist-app/` bundle and approved runtime assets, never raw source, source maps, tests or specs. Keep `scripts/verify-compiled.mjs` passing in CI and before every artifact upload.
 

@@ -1,0 +1,28 @@
+{
+  "version": 5,
+  "kind": "service",
+  "service": "cc-standards",
+  "repo": "blastoinc/command-center-desktop",
+  "revision": 1,
+  "purpose": "Evaluate versioned Vibe and Pulse standards in preview with deterministic operators, drift and queued remediation.",
+  "runtime": ["node"],
+  "compatibility": {
+    "policy": "additive-only",
+    "min_client_api_version": "v1",
+    "supports_unupdated_clients": true,
+    "rules": ["Keep preview/standards-engine.js schema aligned with spec/service.blastospec."]
+  },
+  "invariants": [
+    {"id": "products", "rule": "Standards apply only to vibe and pulse.", "severity": "must"},
+    {"id": "schema", "rule": "Use the published scope, severity, enforcement, operator and group lists.", "severity": "must"},
+    {"id": "depth", "rule": "Reject a condition tree deeper than 10 levels or an empty group.", "severity": "must"},
+    {"id": "regex", "rule": "Limit regex to 128 characters, simple atoms and at most two quantifiers, with no groups or backreferences.", "severity": "must"},
+    {"id": "scope-ids", "rule": "A global scope has no ids. Every other scope needs at least one id.", "severity": "must"},
+    {"id": "draft", "rule": "A draft must change at least one live field. Product and scope stay fixed after create.", "severity": "must"},
+    {"id": "publish", "rule": "Publish requires a draft. Rollback requires more than one published version.", "severity": "must"},
+    {"id": "observe", "rule": "Evaluate only a live enabled standard against a target in scope. Observations older than 300 seconds are stale.", "severity": "must"},
+    {"id": "remediation", "rule": "Clear queued remediation when fresh observed compliance matches the queued target.", "severity": "must"}
+  ],
+  "provides": [],
+  "consumes": []
+}

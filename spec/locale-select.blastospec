@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "operation": "cc.locale.select.v1",
+  "revision": 1,
+  "purpose": "Choose English or Spanish from a saved preference, otherwise from the OS locale.",
+  "inputs": {
+    "saved": {"min": 0, "max": 2, "unit": "choice"},
+    "os_es": {"min": 0, "max": 1, "unit": "flag"}
+  },
+  "output": {"min": 0, "max": 1, "unit": "locale"},
+  "examples": [
+    {"id": "saved-en", "rule": "A saved English preference wins even when the OS locale starts with es.", "inputs": {"saved": 1, "os_es": 1}, "expected": 0},
+    {"id": "saved-es", "rule": "A saved Spanish preference wins even when the OS locale is not Spanish.", "inputs": {"saved": 2, "os_es": 0}, "expected": 1},
+    {"id": "os-es", "rule": "With no saved preference, an OS locale starting with es selects Spanish.", "inputs": {"saved": 0, "os_es": 1}, "expected": 1},
+    {"id": "os-en", "rule": "With no saved preference, any other OS locale selects English.", "inputs": {"saved": 0, "os_es": 0}, "expected": 0}
+  ]
+}

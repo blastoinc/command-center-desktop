@@ -1,0 +1,76 @@
+{
+  "version": 5,
+  "kind": "service",
+  "service": "cc-desktop-shell",
+  "repo": "blastoinc/command-center-desktop",
+  "revision": 1,
+  "purpose": "Run Command Center as a sandboxed Electron app on macOS, Windows and Linux, keeping the session in the main process.",
+  "runtime": ["electron", "macos", "windows", "linux"],
+  "compatibility": {
+    "policy": "additive-only",
+    "min_client_api_version": "v1",
+    "supports_unupdated_clients": true,
+    "rules": [
+      "Keep npm start and tests running from src/.",
+      "Preserve sandboxing, context isolation and IPC sender validation."
+    ]
+  },
+  "invariants": [
+    {"id": "single-instance", "rule": "Allow one running instance. A second launch focuses home or a deep link.", "severity": "must"},
+    {"id": "sandbox", "rule": "Load the renderer with sandbox, context isolation and nodeIntegration false.", "severity": "must"},
+    {"id": "ipc-sender", "rule": "Accept control IPC only from the main frame of the local index page.", "severity": "must"},
+    {"id": "no-navigation", "rule": "Deny window.open and cancel will-navigate.", "severity": "must"},
+    {"id": "hide-on-close", "rule": "Hide the window on close unless the app is quitting.", "severity": "must"},
+    {"id": "preview-gate", "rule": "Use the in-memory preview only in an unpackaged app with COMMAND_CENTER_PREVIEW=1.", "severity": "must"},
+    {"id": "strip-env", "rule": "Delete COMMAND_CENTER_SESSION and BLASTO_CORE_SESSION from the environment after the client starts.", "severity": "must"},
+    {"id": "deep-links", "rule": "Accept blasto-command-center:// links only for home, chief, attention and help.", "severity": "must"},
+    {"id": "refresh", "rule": "Refresh the view on each sync signal and every 30 seconds. Reconnect the stream after interruptions.", "severity": "must"}
+  ],
+  "provides": [
+    {
+      "id": "cc.ipc.control",
+      "api_version": "v1",
+      "capabilities": ["settings", "sso", "trust", "worker"],
+      "envelope": {
+        "success_fields": ["locale", "labels"],
+        "error_fields": ["code"],
+        "content_type": "application/json"
+      },
+      "compatibility": {"additive_only": true, "defaults_for_missing_fields": true},
+      "discovery_endpoint": "/ipc/control",
+      "endpoints": [
+        {
+          "method": "POST",
+          "path": "/ipc/control",
+          "auth": "session",
+          "notes": "Preload exposes request, sso and onNavigate. Tokens never cross this bridge."
+        }
+      ]
+    }
+  ],
+  "consumes": [
+    {
+      "service": "command-center",
+      "interface": "command-center.v1",
+      "api_version": "v1",
+      "required_capabilities": ["calm-home"],
+      "required_endpoints": [
+        {"method": "GET", "path": "/api/home"}
+      ],
+      "fallback_behavior": "Show retry when the Worker session is unavailable."
+    }
+  ],
+  "architecture": {
+    "boundaries": [
+      "src/main.js owns the window, tray, shortcuts, notifications and IPC.",
+      "src/preload.js exposes window.center only.",
+      "src/packaged.js starts the compiled dist-app/main.js entry."
+    ],
+    "auth": {
+      "mechanisms": ["COMMAND_CENTER_SESSION", "Core sign-in"],
+      "rbac_scopes": [],
+      "mfa_methods": [],
+      "invariants": ["The renderer never receives COMMAND_CENTER_SESSION."]
+    }
+  }
+}

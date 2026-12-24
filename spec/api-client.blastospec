@@ -1,0 +1,87 @@
+{
+  "version": 5,
+  "kind": "service",
+  "service": "cc-api-client",
+  "repo": "blastoinc/command-center-desktop",
+  "revision": 1,
+  "purpose": "Call the Command Center Worker from the Electron main process over HTTPS with a bearer session, desktop surface headers and redirect rejection.",
+  "runtime": ["electron-main", "node"],
+  "compatibility": {
+    "policy": "additive-only",
+    "min_client_api_version": "v1",
+    "supports_unupdated_clients": true,
+    "rules": [
+      "Keep Worker calls behind src/api-client.js and contracts/api-v1.json.",
+      "Add routes only with the v1 contract and service spec."
+    ]
+  },
+  "invariants": [
+    {"id": "https-only", "rule": "Refuse a Worker or Core origin that is not HTTPS.", "severity": "must"},
+    {"id": "redirect-error", "rule": "Reject redirects on Worker, stream and SSO discovery requests.", "severity": "must"},
+    {"id": "desktop-surface", "rule": "Send X-Surface desktop and Accept-Language on every Worker call.", "severity": "must"},
+    {"id": "known-routes", "rule": "Accept only v1 JSON routes from the contract. Keep GET /api/sync/stream on the stream path.", "severity": "must"},
+    {"id": "no-ipc-secrets", "rule": "Never forward fetch errors, bearer tokens or session values over IPC.", "severity": "must"},
+    {"id": "core-replaces-launch", "rule": "After a Core sign-in, use the Core access token and never fall back to COMMAND_CENTER_SESSION.", "severity": "must"},
+    {"id": "sso-discovery", "rule": "Discover SSO without credentials. Treat a missing or older Worker as unavailable.", "severity": "must"}
+  ],
+  "provides": [],
+  "consumes": [
+    {
+      "service": "command-center",
+      "interface": "command-center.v1",
+      "api_version": "v1",
+      "required_capabilities": ["calm-home", "attention", "sse"],
+      "required_endpoints": [
+        {"method": "GET", "path": "/api/health"},
+        {"method": "GET", "path": "/api/capabilities"},
+        {"method": "GET", "path": "/api/home"},
+        {"method": "GET", "path": "/api/entitlements"},
+        {"method": "POST", "path": "/api/entitlements/sync"},
+        {"method": "POST", "path": "/api/entitlements/dismiss"},
+        {"method": "GET", "path": "/api/bots"},
+        {"method": "POST", "path": "/api/bots/telemetry"},
+        {"method": "POST", "path": "/api/bots/{botId}/action"},
+        {"method": "GET", "path": "/api/standards"},
+        {"method": "POST", "path": "/api/standards"},
+        {"method": "PATCH", "path": "/api/standards/{id}"},
+        {"method": "POST", "path": "/api/standards/{id}/publish"},
+        {"method": "POST", "path": "/api/standards/{id}/rollback"},
+        {"method": "POST", "path": "/api/standards/{id}/toggle"},
+        {"method": "POST", "path": "/api/standards/{id}/archive"},
+        {"method": "POST", "path": "/api/standards/{id}/evaluate"},
+        {"method": "POST", "path": "/api/standards/{id}/exceptions"},
+        {"method": "POST", "path": "/api/standards/{id}/remediate"},
+        {"method": "GET", "path": "/api/attention"},
+        {"method": "POST", "path": "/api/attention/{id}/resolve"},
+        {"method": "POST", "path": "/api/chief-of-staff/turn"},
+        {"method": "GET", "path": "/api/sync/stream"},
+        {"method": "POST", "path": "/api/handoff/desk"},
+        {"method": "POST", "path": "/api/handoff/dismiss"},
+        {"method": "GET", "path": "/api/audit"},
+        {"method": "GET", "path": "/api/rbac/me"},
+        {"method": "POST", "path": "/api/confirm"},
+        {"method": "POST", "path": "/api/undo"}
+      ],
+      "fallback_behavior": "Show a retry control. Keep the sandboxed renderer without a session."
+    }
+  ],
+  "architecture": {
+    "boundaries": [
+      "Only the main process holds COMMAND_CENTER_SESSION, BLASTO_CORE_SESSION and Core tokens.",
+      "The renderer calls the preload bridge and never receives a bearer token."
+    ],
+    "auth": {
+      "mechanisms": ["Bearer COMMAND_CENTER_SESSION", "Bearer Core access token"],
+      "rbac_scopes": [],
+      "mfa_methods": [],
+      "invariants": [
+        "COMMAND_CENTER_URL must be HTTPS.",
+        "X-Surface is advisory. The Worker binds the surface to the session."
+      ]
+    },
+    "client_parity": {
+      "counterpart_repo": "blastoinc/command-center",
+      "rules": ["Use the same v1 routes as Command Center Mobile and Command Center Web."]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "operation": "cc.preview.gate.v1",
+  "revision": 1,
+  "purpose": "Start the local preview only for an unpackaged app launched with the preview flag.",
+  "inputs": {
+    "packaged": {"min": 0, "max": 1, "unit": "flag"},
+    "preview": {"min": 0, "max": 1, "unit": "flag"}
+  },
+  "output": {"min": 0, "max": 1, "unit": "mode"},
+  "examples": [
+    {"id": "local", "rule": "An unpackaged app with COMMAND_CENTER_PREVIEW=1 uses the in-memory preview.", "inputs": {"packaged": 0, "preview": 1}, "expected": 1},
+    {"id": "connected", "rule": "An unpackaged app without the preview flag uses the Worker.", "inputs": {"packaged": 0, "preview": 0}, "expected": 0},
+    {"id": "packaged-flag", "rule": "A packaged app ignores the preview flag and uses the Worker.", "inputs": {"packaged": 1, "preview": 1}, "expected": 0},
+    {"id": "packaged", "rule": "A packaged app without the preview flag uses the Worker.", "inputs": {"packaged": 1, "preview": 0}, "expected": 0}
+  ]
+}

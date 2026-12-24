@@ -99,5 +99,11 @@
     "operators":["eq","neq","gt","gte","lt","lte","in","not_in","contains","regex","exists","range"],
     "groups":["all","any","not"]
   },
-  "capabilities":["calm-home","attention","sse","desk-handoff","adaptive-entitlements","audit","undo","help-assistant","core-sso","trust_guardrails"]
+  "capabilities":["calm-home","attention","sse","desk-handoff","adaptive-entitlements","audit","undo","help-assistant","core-sso","trust_guardrails"],
+  "modules":[
+    "spec/api-client.blastospec","spec/core-sso.blastospec","spec/trust.blastospec",
+    "spec/desktop-shell.blastospec","spec/renderer.blastospec","spec/preview.blastospec",
+    "spec/rbac.blastospec","spec/standards.blastospec","spec/packaging.blastospec",
+    "spec/i18n.blastospec","spec/locale-select.blastospec","spec/preview-gate.blastospec"
+  ]
 }

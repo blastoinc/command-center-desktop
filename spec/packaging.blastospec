@@ -1,0 +1,36 @@
+{
+  "version": 5,
+  "kind": "service",
+  "service": "cc-packaging",
+  "repo": "blastoinc/command-center-desktop",
+  "revision": 1,
+  "purpose": "Ship Command Center as minified compiled output with frozen help, never raw source, tests, specs or source maps.",
+  "runtime": ["node", "electron-builder"],
+  "compatibility": {
+    "policy": "additive-only",
+    "min_client_api_version": "v1",
+    "supports_unupdated_clients": true,
+    "rules": [
+      "Keep scripts/verify-compiled.mjs in CI and in every packaging job before upload.",
+      "Leave publishing and deployment out of CI."
+    ]
+  },
+  "invariants": [
+    {"id": "compiled-only", "rule": "Packages contain dist-app, docs/en.md, docs/es.md, LICENSE and package.json.", "severity": "must"},
+    {"id": "exclude-source", "rule": "Never package src, preview, contracts, test, spec, scripts or source maps.", "severity": "must"},
+    {"id": "entry", "rule": "The packaged main entry is dist-app/main.js.", "severity": "must"},
+    {"id": "minify", "rule": "Bundle with minification and no source maps.", "severity": "must"},
+    {"id": "unsigned-default", "rule": "Packages are unsigned unless signing is requested. Signing fails when a credential is missing.", "severity": "must"},
+    {"id": "sign-main", "rule": "Signed GitHub builds run from main only.", "severity": "must"},
+    {"id": "product-name", "rule": "The packaged product name is Command Center with app id dev.blasto.command.center.", "severity": "must"}
+  ],
+  "provides": [],
+  "consumes": [],
+  "architecture": {
+    "boundaries": [
+      "scripts/bundle-app.mjs writes dist-app.",
+      "scripts/verify-compiled.mjs rejects raw source in a folder or ASAR.",
+      "scripts/build.mjs packages macOS, Windows and Linux."
+    ]
+  }
+}

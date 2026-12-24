@@ -1,0 +1,45 @@
+{
+  "version": 5,
+  "kind": "service",
+  "service": "cc-renderer",
+  "repo": "blastoinc/command-center-desktop",
+  "revision": 1,
+  "purpose": "Show the Command Center workspace, attention queue, bots, standards, Chief of Staff and Trust controls in the sandboxed renderer.",
+  "runtime": ["electron-renderer"],
+  "compatibility": {
+    "policy": "additive-only",
+    "min_client_api_version": "v1",
+    "supports_unupdated_clients": true,
+    "rules": ["Keep src/renderer/index.html titled Command Center."]
+  },
+  "invariants": [
+    {"id": "no-session", "rule": "Call window.center only. Never read a bearer token in the renderer.", "severity": "must"},
+    {"id": "csp", "rule": "Keep default-src self, object-src none and base-uri none.", "severity": "must"},
+    {"id": "permissions", "rule": "Show bot, standards and attention actions only when home.me.permissions allows them.", "severity": "must"},
+    {"id": "confirm", "rule": "Review scope and impact before POST /confirm. Keep remaining batch items visible after a failure.", "severity": "must"},
+    {"id": "trust-flags", "rule": "Mount Trust and Guardrails only for discovered flags. Simulations never apply a standard.", "severity": "must"},
+    {"id": "language-toggle", "rule": "Toggle English and Spanish, save the preference and reload labels.", "severity": "must"},
+    {"id": "help", "rule": "Show the frozen help from docs/en.md or docs/es.md.", "severity": "must"},
+    {"id": "shortcuts", "rule": "Alt+A reviews a pending approval. Escape closes the side panel.", "severity": "must"}
+  ],
+  "provides": [],
+  "consumes": [
+    {
+      "service": "cc-desktop-shell",
+      "interface": "cc.ipc.control",
+      "api_version": "v1",
+      "required_capabilities": ["settings", "worker"],
+      "required_endpoints": [
+        {"method": "POST", "path": "/ipc/control"}
+      ],
+      "fallback_behavior": "Show retry and keep the sign-in panel available."
+    }
+  ],
+  "architecture": {
+    "boundaries": [
+      "src/renderer/app.js owns home, language, sign-in and refresh.",
+      "src/renderer/panels.js owns bots, standards, attention, history and voice.",
+      "src/renderer/trust.js owns Trust and Guardrails views."
+    ]
+  }
+}

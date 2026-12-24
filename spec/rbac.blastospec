@@ -1,0 +1,41 @@
+{
+  "version": 5,
+  "kind": "service",
+  "service": "cc-rbac",
+  "repo": "blastoinc/command-center-desktop",
+  "revision": 1,
+  "purpose": "Authorize preview principals by role, tenant, store, team and product scope before any resource is shown or changed.",
+  "runtime": ["node"],
+  "compatibility": {
+    "policy": "additive-only",
+    "min_client_api_version": "v1",
+    "supports_unupdated_clients": true,
+    "rules": ["Keep preview/rbac.js roles and permissions aligned with spec/service.blastospec."]
+  },
+  "invariants": [
+    {"id": "roles", "rule": "Built-in roles are owner, admin, store_manager, team_lead, operator and viewer.", "severity": "must"},
+    {"id": "custom-roles", "rule": "A custom role may grant only known permissions and never rbac:manage unless it is an account role.", "severity": "must"},
+    {"id": "account-roles", "rule": "Owner and admin are account principals. Other roles need at least one store or team.", "severity": "must"},
+    {"id": "store-manager", "rule": "A store_manager needs at least one store_id. A team_lead needs at least one team_id.", "severity": "must"},
+    {"id": "tenant", "rule": "Hide a resource whose tenant_id differs from the principal.", "severity": "must"},
+    {"id": "targets", "rule": "Check every targeted store and team. Non-account principals need at least one target on the resource.", "severity": "must"},
+    {"id": "products", "rule": "When product_scopes is set, every product on the resource must be in that list.", "severity": "must"},
+    {"id": "ids", "rule": "Accept ids matching [a-zA-Z0-9_-]{1,100} and reject prototype keys.", "severity": "must"}
+  ],
+  "provides": [],
+  "consumes": [],
+  "architecture": {
+    "auth": {
+      "mechanisms": ["preview principal"],
+      "mfa_methods": [],
+      "invariants": ["Authorize every targeted store and team before a resource is shown or changed."],
+      "rbac_scopes": [
+        "bots:read", "bots:direct", "bots:approve", "bots:pause",
+        "standards:read", "standards:author", "standards:publish", "standards:rollback",
+        "standards:remediate", "standards:exception", "attention:read", "attention:act",
+        "chief_of_staff:tier0", "chief_of_staff:tier1", "chief_of_staff:tier2",
+        "audit:read", "rbac:manage", "entitlements:read"
+      ]
+    }
+  }
+}

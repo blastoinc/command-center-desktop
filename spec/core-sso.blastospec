@@ -1,0 +1,93 @@
+{
+  "version": 5,
+  "kind": "service",
+  "service": "cc-core-sso",
+  "repo": "blastoinc/command-center-desktop",
+  "revision": 1,
+  "purpose": "Sign in to Blasto Core from Command Center with PKCE S256, a system browser and a loopback callback, keeping tokens in main-process memory.",
+  "runtime": ["electron-main", "node"],
+  "compatibility": {
+    "policy": "additive-only",
+    "min_client_api_version": "v1",
+    "supports_unupdated_clients": true,
+    "rules": [
+      "Keep the sso block aligned with spec/service.blastospec and contracts/api-v1.json.",
+      "COMMAND_CENTER_SESSION remains valid when Core sign-in is unused."
+    ]
+  },
+  "invariants": [
+    {"id": "optional-sso", "rule": "Treat Core sign-in as optional. Launch sessions keep working without it.", "severity": "must"},
+    {"id": "https-issuer", "rule": "Accept only an HTTPS Core issuer with no user, password, query or hash.", "severity": "must"},
+    {"id": "issuer-origin", "rule": "Require discovery endpoints to stay on the issuer origin and reject redirects.", "severity": "must"},
+    {"id": "pkce-s256", "rule": "Use authorization_code with PKCE S256, state and nonce. Request the desktop surface.", "severity": "must"},
+    {"id": "loopback", "rule": "Listen on http://127.0.0.1 with a random port at /auth/callback. Ignore callbacks with the wrong state.", "severity": "must"},
+    {"id": "id-token", "rule": "Check issuer, audience, azp, expiry, subject and nonce on the ID token.", "severity": "must"},
+    {"id": "memory-tokens", "rule": "Keep access, refresh and ID tokens in main-process memory. Return only state and error codes over IPC.", "severity": "must"},
+    {"id": "ipc-codes", "rule": "Translate Core and network failures to sso_error codes. Never display raw Core messages.", "severity": "must"},
+    {"id": "no-fallback", "rule": "After a Core sign-in, never fall back to a launch session, including after sign-out.", "severity": "must"},
+    {"id": "sign-out", "rule": "Clear local tokens, call end_session_endpoint and open the Core sign-out page.", "severity": "must"}
+  ],
+  "provides": [
+    {
+      "id": "cc.sso.loopback",
+      "api_version": "v1",
+      "capabilities": ["sso.callback"],
+      "envelope": {
+        "success_fields": ["code"],
+        "error_fields": ["error"],
+        "content_type": "text/plain"
+      },
+      "compatibility": {"additive_only": true, "defaults_for_missing_fields": true},
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/auth/callback",
+          "auth": "none",
+          "request_fields": {
+            "code": {"type": "string"},
+            "state": {"type": "string", "required": true},
+            "error": {"type": "string"}
+          },
+          "notes": "Loopback only. A mismatched state returns 400 and does not end the attempt."
+        }
+      ]
+    }
+  ],
+  "consumes": [
+    {
+      "service": "command-center",
+      "interface": "command-center.sso",
+      "api_version": "v1",
+      "required_capabilities": ["core-sso"],
+      "required_endpoints": [
+        {"method": "GET", "path": "/api/auth/sso/status"},
+        {"method": "GET", "path": "/api/auth/status"},
+        {"method": "GET", "path": "/api/auth/session"},
+        {"method": "GET", "path": "/api/auth/sso/login"}
+      ],
+      "fallback_behavior": "Hide Core sign-in when the Worker does not report sso_enabled."
+    },
+    {
+      "service": "core",
+      "interface": "core.oidc",
+      "api_version": "v1",
+      "required_capabilities": ["openid"],
+      "required_endpoints": [
+        {"method": "GET", "path": "/.well-known/openid-configuration"}
+      ],
+      "fallback_behavior": "Return invalid_core. Keep the launch session until a Core sign-in succeeds."
+    }
+  ],
+  "architecture": {
+    "auth": {
+      "mechanisms": ["OIDC authorization_code", "PKCE S256"],
+      "rbac_scopes": [],
+      "mfa_methods": [],
+      "invariants": [
+        "Default client ID is command-center-desktop.",
+        "BLASTO_CORE_CLIENT_ID may override the client ID.",
+        "CORE_URL wins over BLASTO_CORE_URL."
+      ]
+    }
+  }
+}

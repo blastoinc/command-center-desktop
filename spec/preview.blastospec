@@ -1,0 +1,87 @@
+{
+  "version": 5,
+  "kind": "service",
+  "service": "cc-preview",
+  "repo": "blastoinc/command-center-desktop",
+  "revision": 1,
+  "purpose": "Serve an in-memory Command Center preview for unpackaged local use, with role switching and deterministic controls.",
+  "runtime": ["electron-main", "node"],
+  "compatibility": {
+    "policy": "additive-only",
+    "min_client_api_version": "v1",
+    "supports_unupdated_clients": true,
+    "rules": [
+      "Keep preview self-contained and limited to unpackaged builds.",
+      "Preserve role and scope tests when refreshing vendored modules."
+    ]
+  },
+  "invariants": [
+    {"id": "unpackaged-only", "rule": "Start preview only when the app is unpackaged and COMMAND_CENTER_PREVIEW=1.", "severity": "must"},
+    {"id": "memory-only", "rule": "Keep the sample workspace in memory. Do not call the Worker or Core.", "severity": "must"},
+    {"id": "desktop-surface", "rule": "Open preview sessions with surface desktop.", "severity": "must"},
+    {"id": "tenant-scope", "rule": "Reject a principal or body whose tenant_id differs from the preview tenant.", "severity": "must"},
+    {"id": "visibility", "rule": "Show a bot or standard only when it is entitled and in the principal scope.", "severity": "must"},
+    {"id": "astra-only", "rule": "Use astra-6.3-ultra with no fallback. Reject any other model id.", "severity": "must"},
+    {"id": "no-provider", "rule": "Report the assistant as unavailable when no provider is configured. Keep deterministic controls.", "severity": "must"},
+    {"id": "confirm-tier", "rule": "Require a one-time confirmation for tier 2 actions. Bind consent to actor, revision and command.", "severity": "must"},
+    {"id": "chief-tools", "rule": "The Chief of Staff may propose one tool and must not claim execution.", "severity": "must"}
+  ],
+  "provides": [
+    {
+      "id": "preview.control-plane",
+      "api_version": "v1",
+      "capabilities": ["calm-home", "attention", "audit", "undo", "help-assistant"],
+      "envelope": {
+        "success_fields": ["me", "modules"],
+        "error_fields": ["status"],
+        "content_type": "application/json"
+      },
+      "compatibility": {"additive_only": true, "defaults_for_missing_fields": true},
+      "endpoints": [
+        {"method": "GET", "path": "/home", "auth": "session"},
+        {"method": "GET", "path": "/rbac/me", "auth": "session"},
+        {"method": "GET", "path": "/capabilities", "auth": "session"},
+        {"method": "GET", "path": "/entitlements", "auth": "session"},
+        {"method": "POST", "path": "/entitlements/dismiss", "auth": "session"},
+        {"method": "GET", "path": "/bots", "auth": "session"},
+        {"method": "POST", "path": "/bots/{botId}/action", "auth": "session"},
+        {"method": "GET", "path": "/standards", "auth": "session"},
+        {"method": "POST", "path": "/standards", "auth": "session"},
+        {"method": "PATCH", "path": "/standards/{id}", "auth": "session"},
+        {"method": "POST", "path": "/standards/{id}/publish", "auth": "session"},
+        {"method": "POST", "path": "/standards/{id}/rollback", "auth": "session"},
+        {"method": "POST", "path": "/standards/{id}/toggle", "auth": "session"},
+        {"method": "POST", "path": "/standards/{id}/archive", "auth": "session"},
+        {"method": "POST", "path": "/standards/{id}/evaluate", "auth": "session"},
+        {"method": "POST", "path": "/standards/{id}/exceptions", "auth": "session"},
+        {"method": "POST", "path": "/standards/{id}/remediate", "auth": "session"},
+        {"method": "GET", "path": "/attention", "auth": "session"},
+        {"method": "POST", "path": "/attention/{id}/resolve", "auth": "session"},
+        {"method": "POST", "path": "/chief-of-staff/turn", "auth": "session"},
+        {"method": "POST", "path": "/handoff/desk", "auth": "session"},
+        {"method": "POST", "path": "/handoff/dismiss", "auth": "session"},
+        {"method": "GET", "path": "/audit", "auth": "session"},
+        {"method": "POST", "path": "/confirm", "auth": "session"},
+        {"method": "POST", "path": "/undo", "auth": "session"}
+      ]
+    }
+  ],
+  "consumes": [],
+  "architecture": {
+    "boundaries": [
+      "preview/control-plane.js is the session router.",
+      "Vendored modules cover RBAC, entitlements, standards, bots, safety, audit, sync and the AI gateway."
+    ],
+    "storage": {
+      "durable_backends": [],
+      "blob_backends": [],
+      "worker_local_rules": ["Preview state stays in process memory."]
+    },
+    "auth": {
+      "mechanisms": ["preview role switcher"],
+      "rbac_scopes": ["owner", "admin", "store_manager", "team_lead", "operator", "viewer"],
+      "mfa_methods": [],
+      "invariants": ["Preview never receives a Worker or Core bearer token."]
+    }
+  }
+}
