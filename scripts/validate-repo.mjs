@@ -81,6 +81,7 @@ assert.deepEqual(contract.requiredHeaders, {
 assert.deepEqual(contract.sse, {path: '/api/sync/stream', contentType: 'text/event-stream'});
 assert.deepEqual(contract.routes, service.routes);
 assert.deepEqual(contract.trust_guardrails, service.trust_guardrails);
+assert.deepEqual(contract.switcher, service.switcher);
 assert.deepEqual(contract.sso, service.sso);
 assert.equal(contract.sso.codeChallengeMethod, 'S256');
 assert.equal(contract.sso.surface, service.surface);
@@ -91,8 +92,8 @@ for (const [flag, route] of Object.values(contract.trust_guardrails.routes)) {
 }
 assert.equal(new Set(service.routes).size, service.routes.length);
 for (const route of service.routes) assert.match(route, /^(GET|PATCH|POST) \/api\/[\w:/-]+$/);
-for (const path of ['home', 'health', 'capabilities', 'rbac/me', 'bots', 'standards', 'audit', 'sync/stream', 'attention']) {
-  assert(service.routes.includes('GET /api/' + path), path);
+for (const path of ['home', 'health', 'capabilities', 'rbac/me', 'bots', 'standards', 'audit', 'sync/stream', 'attention', 'entitlements', 'app-switcher']) {
+  assert(service.routes.includes(['GET', '/api/' + path].join(' ')), path);
 }
 assert(service.routes.includes('POST ' + service.ai.gateway));
 
