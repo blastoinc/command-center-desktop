@@ -3,6 +3,8 @@ const $=s=>document.querySelector(s);
 const {request,sso,onNavigate}=window.center;
 let locale=localStorage.getItem('locale'),settings,home,sequence=0;
 const t=key=>settings?.labels[key]??key;
+const renderApps=createAppSwitcher($('#switcher'),t,window.center);
+window.center.onSwitcher(state=>{if(settings)renderApps(state);});
 const panels=createPanels($('aside'),request,refresh,()=>home,t);
 function node(tag,text,onclick){
   return Object.assign(document.createElement(tag),{textContent:text,onclick});
@@ -41,6 +43,7 @@ async function account(){
 async function configure(role){
   settings=await request('settings',locale,{role});
   locale=settings.locale;
+  renderApps(await request('switcher','state'));
   panels.close();
   document.documentElement.lang=locale;
   for(const key of ['send','history','help'])$('#'+key).textContent=t(key);

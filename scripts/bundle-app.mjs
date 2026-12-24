@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process';
-import {copyFileSync, rmSync} from 'node:fs';
+import {copyFileSync, mkdirSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -18,8 +18,13 @@ export function bundle(env = process.env) {
   esbuild(['src/packaged.js', ...node, '--outfile=dist-app/main.js'], env);
   esbuild(['src/preload.js', ...node, '--outfile=dist-app/preload.js'], env);
   // The page loads these as classic scripts that share globals, so minify each one without bundling.
-  esbuild(['src/renderer/trust.js', 'src/renderer/panels.js', 'src/renderer/app.js', 'src/renderer/styles.css',
+  esbuild(['src/renderer/switcher.js', 'src/renderer/trust.js', 'src/renderer/panels.js', 'src/renderer/app.js', 'src/renderer/styles.css',
     '--outdir=dist-app/renderer'], env);
+  mkdirSync(join(root, 'dist-app/renderer/repo-icons'));
+  for (const id of ['command-center','core','vibe','pulse','bots','admin']) {
+    const file = 'renderer/repo-icons/' + id + '.svg';
+    copyFileSync(join(root, 'src', file), join(root, 'dist-app', file));
+  }
   copyFileSync(join(root, 'src/renderer/index.html'), join(root, 'dist-app/renderer/index.html'));
 }
 

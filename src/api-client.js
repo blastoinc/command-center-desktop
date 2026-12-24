@@ -1,5 +1,6 @@
 'use strict';
 
+const {createSwitcher} = require('./switcher');
 const contract = require('../contracts/api-v1.json');
 const {createTrust, coreFailure} = require('./trust');
 const {requiredHeaders, sse, sso: ssoContract} = contract;
@@ -11,7 +12,7 @@ const jsonRoutes = contract.routes
 
 // Only the main process owns the session and the refresh stream.
 // Once the person signs in with Core, its access token replaces both launch sessions.
-function createApiClient({origin, session, coreOrigin, coreSession, sso, fetchImpl = fetch}) {
+function createApiClient({origin, session, coreOrigin, coreSession, sso, localMode=false, onSwitcher=()=>{}, fetchImpl = fetch}) {
   const separateCore = Boolean(coreOrigin);
   let connection = new AbortController(), ssoStatus;
 
@@ -42,9 +43,37 @@ function createApiClient({origin, session, coreOrigin, coreSession, sso, fetchIm
       method, headers, redirect: 'error', signal,
       body: method === 'GET' ? undefined : JSON.stringify(body)
     });
+    signal.throwIfAborted();
+    if (!core && response.status === 402) {
+      switcher.clear(true);
+      const billing = await response.json().catch(() => null);
+      if (!signal.aborted && billing?.renewUrl && switcher.state().suspended) switcher.clear(true, billing.renewUrl);
+      throw Error('License suspended');
+    }
+    if (!core && response.status === 401 && !switcher.state().suspended) switcher.clear();
     if (stream && !response.ok) throw Error('Worker request failed');
     return response;
   }
+
+  const switcher = createSwitcher(async locale => {
+    const {signal} = connection;
+    // The entitlements route may still be available while the host is suspended.
+    if (switcher.state().suspended) {
+      const home = await send('GET', '/api/home', locale);
+      if (!home.ok) return null;
+      await home.body?.cancel();
+    }
+    for (const path of [contract.switcher.source, contract.switcher.fallback]) {
+      signal.throwIfAborted();
+      const response = await send('GET', path, locale);
+      if (response.status >= 500) throw Error('Unavailable');
+      if ([404,405].includes(response.status)) continue;
+      if (!response.ok) return null;
+      const data = await response.json().catch(() => null);
+      if (data?.switcher !== undefined) return data;
+    }
+    return null;
+  }, onSwitcher, localMode);
 
   async function request(method, route, body = {}, locale = 'en') {
     const path = '/api' + route;
@@ -75,6 +104,7 @@ function createApiClient({origin, session, coreOrigin, coreSession, sso, fetchIm
 
   // Drops the stream and pending requests of the previous session.
   function disconnect() {
+    switcher.clear();
     connection.abort();
     connection = new AbortController();
   }
@@ -106,7 +136,7 @@ function createApiClient({origin, session, coreOrigin, coreSession, sso, fetchIm
   const core = createTrust((method,path,locale,body) => send(method,path,locale,body,true));
   return {
     get configured() { return secure(origin) && Boolean(sso?.active ? sso.signedIn : session); },
-    request, stream, disconnect, discoverSso, ...core
+    switcher, request, stream, disconnect, discoverSso, ...core
   };
 }
 

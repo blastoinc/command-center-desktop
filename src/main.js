@@ -5,6 +5,7 @@ const {pathToFileURL}=require('node:url');
 const {ControlPlane}=require('../preview/control-plane');
 const {createApiClient}=require('./api-client');
 const {createCoreSso}=require('./core-sso');
+const {validOrigin,incomingOrigin}=require('./switcher');
 const shortcut='CommandOrControl+Shift+Space';
 const page=path.join(__dirname,'renderer/index.html');
 const protocol='blasto-command-center';
@@ -16,7 +17,10 @@ function localeForOS(value){
 function coreOriginForEnv(env){
   return env.CORE_URL||env.BLASTO_CORE_URL;
 }
-function deepLink(value){
+function deepLink(value,origin,localMode){
+  // Never move a launch or Core session to an origin supplied by another process.
+  const tenant=incomingOrigin(value,localMode);
+  if(tenant)return tenant===validOrigin(origin,localMode)?'home':undefined;
   return /^blasto-command-center:\/\/(home|chief|attention|help)\/?$/.exec(value)?.[1];
 }
 function preview(){
@@ -26,7 +30,7 @@ function preview(){
     product_scope:['vibe'],status:'needs_approval',pending_approvals:1,current_objective:'QA',last_heartbeat_at:new Date().toISOString()});
   return plane;
 }
-function bridge({plane,request,sso,discoverSso,coreUrl,trust,clearTrust,saveAudit,notify=()=>{},defaultLocale='en'}){
+function bridge({plane,switcher,request,sso,discoverSso,coreUrl,trust,clearTrust,saveAudit,notify=()=>{},defaultLocale='en'}){
   let locale=defaultLocale,role='owner',principal;
   return async function handle(method,route,body={}){
     if(method==='settings'){
@@ -69,10 +73,17 @@ function bridge({plane,request,sso,discoverSso,coreUrl,trust,clearTrust,saveAudi
       :await request(method,route,body,locale);
     if(route==='/home'){
       const key=JSON.stringify([result.me,result.modules]);
-      if(principal!==undefined&&principal!==key) clearTrust?.();
+      if(principal!==undefined&&principal!==key){
+        clearTrust?.();
+        if(!switcher?.state().suspended)switcher?.clear();
+        void switcher?.refresh(locale);
+      }
       principal=key;
       notify(result.attention,languages[locale]);
     }
+    const revision=result?.switcher?.revision??result?.entitlements?.revision??result?.entitlements_revision
+      ??(route==='/entitlements'?result?.revision:undefined);
+    if(switcher&&(route==='/entitlements/sync'||revision>(switcher.revision??-1)))void switcher.refresh(locale);
     return result;
   };
 }
@@ -90,11 +101,14 @@ function launch(e){
   if(!app.requestSingleInstanceLock()){app.quit();return;}
   const local=!app.isPackaged&&process.env.COMMAND_CENTER_PREVIEW==='1';
   const origin=process.env.COMMAND_CENTER_URL;
+  const localMode=process.env.BLASTO_LOCAL_MODE==='true';
+  const routeFor=url=>deepLink(url,origin,localMode);
   const coreUrl=coreOriginForEnv(process.env);
   let sessionChanged=()=>{};
   const sso=local?null:createCoreSso({openExternal:url=>e.shell.openExternal(url),
     clientId:process.env.BLASTO_CORE_CLIENT_ID||undefined,onChange:signedIn=>sessionChanged(signedIn)});
-  const api=local?null:createApiClient({origin,session:process.env.COMMAND_CENTER_SESSION,
+  const api=local?null:createApiClient({origin,localMode,
+    onSwitcher:state=>win?.webContents.send('switcher',state),session:process.env.COMMAND_CENTER_SESSION,
     coreOrigin:coreUrl,coreSession:process.env.BLASTO_CORE_SESSION,sso});
   // Keep the launch credential out of child process environments.
   delete process.env.COMMAND_CENTER_SESSION;
@@ -102,11 +116,15 @@ function launch(e){
   let win,tray,quitting=false,pending;
   const focus=route=>{
     if(!win||win.webContents.isLoading()){pending=route;return;}
+    if(win.isMinimized())win.restore();
     win.show();win.focus();win.webContents.send('navigate',route);
   };
   app.setAsDefaultProtocolClient(protocol);
-  app.on('open-url',(event,url)=>{event.preventDefault();if(deepLink(url)) focus(deepLink(url));});
-  app.on('second-instance',(_,args)=>focus(args.map(deepLink).find(Boolean)||'home'));
+  app.on('open-url',(event,url)=>{event.preventDefault();const route=routeFor(url);if(route)focus(route);});
+  app.on('second-instance',(_,args)=>{
+    const route=args.map(routeFor).find(Boolean);
+    if(route||!args.some(a=>a.startsWith(protocol+':')))focus(route||'home');
+  });
   app.on('before-quit',()=>{quitting=true;globalShortcut.unregisterAll();});
   app.whenReady().then(()=>{
     const defaultLocale=localeForOS(app.getLocale());
@@ -115,7 +133,7 @@ function launch(e){
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     win.webContents.on('will-navigate',event=>event.preventDefault());
     win.on('close',event=>{if(!quitting){event.preventDefault();win.hide();}});
-    win.webContents.once('did-finish-load',()=>focus(pending||process.argv.map(deepLink).find(Boolean)||'home'));
+    win.webContents.once('did-finish-load',()=>focus(pending||process.argv.map(routeFor).find(Boolean)||'home'));
     const icon=count=>{
       const bitmap=Buffer.alloc(16*16*4);
       for(let i=0;i<256;i++){
@@ -149,25 +167,37 @@ function launch(e){
     const handle=bridge({plane:local?preview():null,...api,sso,coreUrl,saveAudit,notify,defaultLocale});
     sessionChanged=signedIn=>{
       api.clearTrust();api.disconnect();
-      if(signedIn){focus('refresh');return;}
+      if(signedIn){void api.switcher.refresh(streamLocale);focus('refresh');return;}
       notify([],{});
       win.webContents.send('navigate','refresh');
     };
     let streamLocale;
+    win.on('focus',()=>{if(api?.configured&&streamLocale)void api.switcher.refresh(streamLocale,true);});
     const stream=async()=>{
       if(api.configured)try{
-        await api.stream(streamLocale,()=>win.webContents.send('navigate','refresh'));
+        await api.stream(streamLocale,()=>{
+          void api.switcher.refresh(streamLocale);
+          win.webContents.send('navigate','refresh');
+        });
       }catch{/* Reconnect after sleep or network loss. */}
       if(!quitting)setTimeout(stream,1200);
     };
     ipcMain.handle('control',async(event,...args)=>{
       if(event.senderFrame!==win.webContents.mainFrame||event.senderFrame.url!==pathToFileURL(page).href) throw Error();
+      if(args[0]==='switcher'){
+        if(args[1]==='state')return api?.switcher.state()??{apps:[]};
+        if(args[1]==='open'&&api)return api.switcher.open(args[2],e).catch(()=>false);
+        return false;
+      }
       const result=await handle(...args);
       if(args[0]==='settings'){
         const firstSettings=streamLocale===undefined;
         streamLocale=result.locale;
         menu(result.labels);
-        if(firstSettings&&api) void stream();
+        if(firstSettings&&api){
+          if(api.configured)void api.switcher.refresh(streamLocale);
+          void stream();
+        }
       }
       return result;
     });

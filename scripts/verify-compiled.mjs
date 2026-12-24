@@ -5,7 +5,8 @@ import {parseArgs} from 'node:util';
 
 const usage = 'Usage: node scripts/verify-compiled.mjs [--dir <dist-app>] [--asar <app.asar or dist folder>]';
 const main = 'dist-app/main.js';
-const compiled = [main, 'dist-app/preload.js', 'dist-app/renderer/index.html', 'dist-app/renderer/styles.css',
+const compiled = [main, 'dist-app/renderer/switcher.js',
+  ...['command-center','core','vibe','pulse','bots','admin'].map(id=>'dist-app/renderer/repo-icons/'+id+'.svg'), 'dist-app/preload.js', 'dist-app/renderer/index.html', 'dist-app/renderer/styles.css',
   'dist-app/renderer/trust.js', 'dist-app/renderer/panels.js', 'dist-app/renderer/app.js'];
 const assets = ['package.json', 'docs/en.md', 'docs/es.md'];
 const raw = /(^|\/)(src|preview|tests?|specs?|scripts)\/|\.(test|spec)\.[^/]+$|\.([cm]?tsx?|jsx|py|map)$/i;

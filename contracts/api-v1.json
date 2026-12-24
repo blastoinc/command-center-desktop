@@ -11,6 +11,13 @@
     "path": "/api/sync/stream",
     "contentType": "text/event-stream"
   },
+  "switcher": {
+    "contract": "app-switcher-v1", "current_app": "command-center",
+    "source": "/api/entitlements", "fallback": "/api/app-switcher",
+    "deterministic": true, "foregroundThrottleMs": 60000,
+    "cache": "Worker origin and active principal in main memory. Clear on logout and suspension.",
+    "navigation": "Server order, static below two apps, local quick jump, native probe with browser fallback. Incoming links must match the configured origin."
+  },
   "sso": {
     "repository": "blastoinc/core",
     "optional": true,
@@ -58,7 +65,7 @@
     }
   },
   "routes": [
-    "GET /api/health","GET /api/capabilities","GET /api/home","GET /api/entitlements",
+    "GET /api/health","GET /api/capabilities","GET /api/home","GET /api/entitlements","GET /api/app-switcher",
     "POST /api/entitlements/sync","POST /api/entitlements/dismiss","GET /api/bots",
     "POST /api/bots/telemetry","POST /api/bots/:botId/action","GET /api/standards",
     "POST /api/standards","PATCH /api/standards/:id","POST /api/standards/:id/publish",
