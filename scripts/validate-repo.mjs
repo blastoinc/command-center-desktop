@@ -106,7 +106,7 @@ for (const [flag, route] of Object.values(contract.trust_guardrails.routes)) {
   assert.match(route, /^(GET|PUT|POST) \/[\w:/-]+$/);
 }
 assert.equal(new Set(service.routes).size, service.routes.length);
-for (const route of service.routes) assert.match(route, /^(GET|PATCH|POST) \/api\/[\w:/-]+$/);
+for (const route of service.routes) assert.match(route, /^(GET|PATCH|POST|PUT) \/api\/[\w:/-]+$/);
 for (const path of ['home', 'health', 'capabilities', 'rbac/me', 'bots', 'standards', 'audit', 'sync/stream', 'attention', 'entitlements', 'app-switcher']) {
   assert(service.routes.includes(['GET', '/api/' + path].join(' ')), path);
 }

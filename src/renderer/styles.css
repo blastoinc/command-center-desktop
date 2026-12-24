@@ -1,4 +1,4 @@
-/* Command Center desktop layout on the shared 06 Light and 03 Dark tokens. */
+/* Command Center layout on the shared 06 Light and 03 Dark tokens. */
 body{margin:0}
 main{max-width:860px;margin:0 auto;padding:24px 5% 48px}
 header.blasto-topbar{flex-wrap:nowrap;font:var(--blasto-text-base)/20px var(--blasto-font-body)}
