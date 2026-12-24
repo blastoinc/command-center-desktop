@@ -189,7 +189,7 @@ class ControlPlane {
       this.changed({key});
       return pin;
     };
-    const unowned=prompt=>['pulse','vibe','php_pos','blastoclean'].some(x=>!modules().products.includes(x)
+    const unowned=prompt=>['pulse','vibe','php_pos'].some(x=>!modules().products.includes(x)
       && new RegExp('\\b'+x.replace('_','[ _]?')+'\\b','i').test(prompt));
     const turn=async input=>{
       requireGrant(p,'chief_of_staff:tier0');

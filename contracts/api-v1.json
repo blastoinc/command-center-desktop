@@ -73,6 +73,6 @@
     "POST /api/standards/:id/evaluate","POST /api/standards/:id/exceptions","POST /api/standards/:id/remediate",
     "GET /api/attention","POST /api/attention/:id/resolve","POST /api/chief-of-staff/turn",
     "GET /api/sync/stream","POST /api/handoff/desk","POST /api/handoff/dismiss","GET /api/audit","GET /api/rbac/me",
-    "POST /api/confirm","POST /api/undo"
+    "POST /api/confirm","POST /api/undo","GET /api/profile/theme","PUT /api/profile/theme"
   ]
 }

@@ -6,6 +6,7 @@ const {ControlPlane}=require('../preview/control-plane');
 const {createApiClient}=require('./api-client');
 const {createCoreSso}=require('./core-sso');
 const {validOrigin,incomingOrigin}=require('./switcher');
+const theme=require('./theme');
 const shortcut='CommandOrControl+Shift+Space';
 const page=path.join(__dirname,'renderer/index.html');
 const protocol='blasto-command-center';
@@ -66,7 +67,7 @@ function bridge({plane,switcher,request,sso,discoverSso,coreUrl,trust,clearTrust
         return {ok:true,saved:await saveAudit(body.format,content)};
       }catch{return {ok:false,code:'unavailable'};}
     }
-    if(!['GET','POST','PATCH'].includes(method)||!/^\/[a-zA-Z0-9_./-]+$/.test(route)
+    if(!['GET','POST','PATCH','PUT'].includes(method)||!/^\/[a-zA-Z0-9_./-]+$/.test(route)
       ||route.includes('..')||route.includes('//')||route==='/sync/stream') throw Error();
     const result=plane?await plane.session({role,user_id:'preview',tenant_id:'preview',
       store_ids:role==='store_manager'?['4']:[],team_ids:role==='team_lead'?['qa']:[]},{locale,surface:'desktop'})(method,route,body)
@@ -128,7 +129,13 @@ function launch(e){
   app.on('before-quit',()=>{quitting=true;globalShortcut.unregisterAll();});
   app.whenReady().then(()=>{
     const defaultLocale=localeForOS(app.getLocale());
-    win=new BrowserWindow({width:1080,height:820,title:'Command Center',webPreferences:{
+    const themeDir=app.getPath('userData');
+    const cachedTheme=theme.readCache(themeDir);
+    theme.applyNative(e.nativeTheme,cachedTheme);
+    ipcMain.on('theme-cache',event=>{event.returnValue=theme.readCache(themeDir);});
+    win=new BrowserWindow({width:1080,height:820,title:'Command Center',
+      backgroundColor:theme.background(theme.resolve(cachedTheme,e.nativeTheme.shouldUseDarkColors)),
+      webPreferences:{
       preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     win.webContents.on('will-navigate',event=>event.preventDefault());
@@ -138,8 +145,8 @@ function launch(e){
       const bitmap=Buffer.alloc(16*16*4);
       for(let i=0;i<256;i++){
         const x=i%16,y=i>>4;
-        if((x-7)**2+(y-8)**2<48) bitmap.writeUInt32LE(0xff086459,i*4);
-        if(count&&(x-12)**2+(y-3)**2<14) bitmap.writeUInt32LE(0xffec6e39,i*4);
+        if((x-7)**2+(y-8)**2<48) bitmap.writeUInt32LE(0xffec4899,i*4);
+        if(count&&(x-12)**2+(y-3)**2<14) bitmap.writeUInt32LE(0xffea580c,i*4);
       }
       return nativeImage.createFromBitmap(bitmap,{width:16,height:16});
     };
@@ -184,6 +191,37 @@ function launch(e){
     };
     ipcMain.handle('control',async(event,...args)=>{
       if(event.senderFrame!==win.webContents.mainFrame||event.senderFrame.url!==pathToFileURL(page).href) throw Error();
+      if(args[0]==='theme'){
+        const action=args[1],body=args[2]||{};
+        if(action==='get') return {theme_preference:theme.readCache(themeDir)};
+        if(action==='set'){
+          const preference=theme.writeCache(themeDir,body.theme_preference);
+          theme.applyNative(e.nativeTheme,preference);
+          win.setBackgroundColor(theme.background(theme.resolve(preference,e.nativeTheme.shouldUseDarkColors)));
+          let synced=false;
+          if(!local&&api?.configured){
+            try{
+              const saved=await api.request('PUT','/profile/theme',{theme_preference:preference},streamLocale||defaultLocale);
+              synced=saved?.synced===true;
+            }catch{synced=false;}
+          }
+          return {theme_preference:preference,synced};
+        }
+        if(action==='sync'){
+          if(local||!api?.configured) return {theme_preference:theme.readCache(themeDir),synced:false};
+          try{
+            const remote=await api.request('GET','/profile/theme',{},streamLocale||defaultLocale);
+            if(theme.VALUES.includes(remote?.theme_preference)){
+              const preference=theme.writeCache(themeDir,remote.theme_preference);
+              theme.applyNative(e.nativeTheme,preference);
+              win.setBackgroundColor(theme.background(theme.resolve(preference,e.nativeTheme.shouldUseDarkColors)));
+              return {theme_preference:preference,synced:true};
+            }
+          }catch{/* Keep the device cache when Core is unavailable. */}
+          return {theme_preference:theme.readCache(themeDir),synced:false};
+        }
+        throw Error();
+      }
       if(args[0]==='switcher'){
         if(args[1]==='state')return api?.switcher.state()??{apps:[]};
         if(args[1]==='open'&&api)return api.switcher.open(args[2],e).catch(()=>false);
@@ -205,5 +243,5 @@ function launch(e){
     win.loadFile(page);
   });
 }
-module.exports={shortcut,bridge,badges,preview,deepLink,launch,localeForOS,coreOriginForEnv};
+module.exports={shortcut,bridge,badges,preview,deepLink,launch,localeForOS,coreOriginForEnv,theme};
 if(require.main===module) launch(require('electron'));
