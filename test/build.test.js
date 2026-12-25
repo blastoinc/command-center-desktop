@@ -13,6 +13,12 @@ const temp=t=>{
   return folder;
 };
 const complete=names=>Object.fromEntries(names.map(name=>[name,'value']));
+const mac=names=>({
+  ...complete(names),
+  APPLE_API_KEY_P8:'-----BEGIN PRIVATE KEY-----\nvalue\n-----END PRIVATE KEY-----',
+  APPLE_API_KEY_ID:'ABCD123456',
+  APPLE_API_ISSUER_ID:'00000000-0000-4000-8000-000000000000'
+});
 
 test('signing is off unless requested',async()=>{
   const {parseArgs}=await build;
@@ -28,9 +34,9 @@ test('signing fails when any credential is missing or blank',async()=>{
   for(const [platform,names] of Object.entries(credentials)) for(const name of names) for(const value of [undefined,' ']) {
     assert.throws(()=>checkCredentials(platform,{...complete(names),[name]:value}),new RegExp('missing: '+name+'$'));
   }
-  assert.doesNotThrow(()=>checkCredentials('darwin',complete(credentials.darwin)));
+  assert.doesNotThrow(()=>checkCredentials('darwin',mac(credentials.darwin)));
 });
-test('signing rejects malformed Azure and GPG settings and other branches',async()=>{
+test('signing rejects malformed Azure, Apple and GPG settings and other branches',async()=>{
   const {checkCredentials,credentials}=await build;
   const id='00000000-0000-4000-8000-000000000000';
   const azure={...complete(credentials.win32),AZURE_SIGNING_ENDPOINT:'https://eus.codesigning.azure.net',
@@ -39,13 +45,17 @@ test('signing rejects malformed Azure and GPG settings and other branches',async
   assert.throws(()=>checkCredentials('win32',{...azure,AZURE_SIGNING_ENDPOINT:'https://example.com'}),/ENDPOINT/);
   assert.throws(()=>checkCredentials('win32',{...azure,AZURE_TENANT_ID:'tenant'}),/AZURE_TENANT_ID/);
   assert.throws(()=>checkCredentials('linux',{...complete(credentials.linux),LINUX_GPG_FINGERPRINT:'ABCD1234'}),/full fingerprint/);
-  const mac={...complete(credentials.darwin),GITHUB_ACTIONS:'true'};
-  assert.throws(()=>checkCredentials('darwin',{...mac,GITHUB_REF:'refs/heads/topic'}),/main only/);
-  assert.doesNotThrow(()=>checkCredentials('darwin',{...mac,GITHUB_REF:'refs/heads/main'}));
+  assert.throws(()=>checkCredentials('darwin',{...mac(credentials.darwin),APPLE_API_KEY_ID:'short'}),/APPLE_API_KEY_ID/);
+  assert.throws(()=>checkCredentials('darwin',{...mac(credentials.darwin),APPLE_API_ISSUER_ID:'issuer'}),/APPLE_API_ISSUER_ID/);
+  assert.throws(()=>checkCredentials('darwin',{...mac(credentials.darwin),APPLE_API_KEY_P8:'not-a-key'}),/APPLE_API_KEY_P8/);
+  const signed={...mac(credentials.darwin),GITHUB_ACTIONS:'true'};
+  assert.throws(()=>checkCredentials('darwin',{...signed,GITHUB_REF:'refs/heads/topic'}),/main only/);
+  assert.doesNotThrow(()=>checkCredentials('darwin',{...signed,GITHUB_REF:'refs/heads/main'}));
 });
 test('builds do not pass signing credentials through',async()=>{
   const {credentials,withoutCredentials}=await build;
-  const env={...complete(Object.values(credentials).flat()),CSC_LINK:'x',WIN_CSC_LINK:'x',PATH:'/bin'};
+  const env={...complete(Object.values(credentials).flat()),CSC_LINK:'x',WIN_CSC_LINK:'x',
+    APPLE_API_KEY:'x',MAC_CERTIFICATE:'x',PATH:'/bin'};
   assert.deepEqual(withoutCredentials(env),{PATH:'/bin'});
 });
 test('Windows hook swaps in the signed uninstaller and elevation helper',async t=>{
@@ -82,7 +92,7 @@ test('Linux packages get verifiable GPG signatures',{skip:spawnSync('gpg',['--ve
   assert.throws(()=>signLinux(dist,{...env,LINUX_GPG_PASSPHRASE:'wrong'}));
   signLinux(dist,env);
   for(const name of [...packages,'SHA256SUMS']) gpg('--verify',name+'.asc',name);
-  assert.match(fs.readFileSync(path.join(dist,'command-center-signing-key.asc'),'utf8'),/BEGIN PGP PUBLIC KEY BLOCK/);
+  assert.match(fs.readFileSync(path.join(dist,'blasto-release-key.asc'),'utf8'),/BEGIN PGP PUBLIC KEY BLOCK/);
   const sums=fs.readFileSync(path.join(dist,'SHA256SUMS'),'utf8').trim().split('\n');
   assert.deepEqual(sums.map(line=>line.slice(66)),packages);
 });
