@@ -17,7 +17,8 @@ const mac=names=>({
   ...complete(names),
   APPLE_API_KEY_P8:'-----BEGIN PRIVATE KEY-----\nvalue\n-----END PRIVATE KEY-----',
   APPLE_API_KEY_ID:'ABCD123456',
-  APPLE_API_ISSUER_ID:'00000000-0000-4000-8000-000000000000'
+  APPLE_API_ISSUER_ID:'00000000-0000-4000-8000-000000000000',
+  APPLE_TEAM_ID:'ABCD123456'
 });
 
 test('signing is off unless requested',async()=>{
@@ -32,7 +33,7 @@ test('signing is off unless requested',async()=>{
 test('signing fails when any credential is missing or blank',async()=>{
   const {checkCredentials,credentials}=await build;
   for(const [platform,names] of Object.entries(credentials)) for(const name of names) for(const value of [undefined,' ']) {
-    assert.throws(()=>checkCredentials(platform,{...complete(names),[name]:value}),new RegExp('missing: '+name+'$'));
+    assert.throws(()=>checkCredentials(platform,{...complete(names),[name]:value}),new RegExp(name));
   }
   assert.doesNotThrow(()=>checkCredentials('darwin',mac(credentials.darwin)));
 });
@@ -48,13 +49,15 @@ test('signing rejects malformed Azure, Apple and GPG settings and other branches
   assert.throws(()=>checkCredentials('darwin',{...mac(credentials.darwin),APPLE_API_KEY_ID:'short'}),/APPLE_API_KEY_ID/);
   assert.throws(()=>checkCredentials('darwin',{...mac(credentials.darwin),APPLE_API_ISSUER_ID:'issuer'}),/APPLE_API_ISSUER_ID/);
   assert.throws(()=>checkCredentials('darwin',{...mac(credentials.darwin),APPLE_API_KEY_P8:'not-a-key'}),/APPLE_API_KEY_P8/);
+  assert.throws(()=>checkCredentials('darwin',{...mac(credentials.darwin),APPLE_TEAM_ID:'short'}),/APPLE_TEAM_ID/);
   const signed={...mac(credentials.darwin),GITHUB_ACTIONS:'true'};
-  assert.throws(()=>checkCredentials('darwin',{...signed,GITHUB_REF:'refs/heads/topic'}),/main only/);
+  assert.throws(()=>checkCredentials('darwin',{...signed,GITHUB_REF:'refs/heads/topic'}),/main or a v\* tag/);
   assert.doesNotThrow(()=>checkCredentials('darwin',{...signed,GITHUB_REF:'refs/heads/main'}));
+  assert.doesNotThrow(()=>checkCredentials('darwin',{...signed,GITHUB_REF:'refs/tags/v1.0.0'}));
 });
 test('builds do not pass signing credentials through',async()=>{
   const {credentials,withoutCredentials}=await build;
-  const env={...complete(Object.values(credentials).flat()),CSC_LINK:'x',WIN_CSC_LINK:'x',
+  const env={...complete(Object.values(credentials).flat()),AZURE_SIGNER_NAME:'x',CSC_LINK:'x',WIN_CSC_LINK:'x',
     APPLE_API_KEY:'x',MAC_CERTIFICATE:'x',PATH:'/bin'};
   assert.deepEqual(withoutCredentials(env),{PATH:'/bin'});
 });

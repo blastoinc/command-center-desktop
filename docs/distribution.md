@@ -25,7 +25,7 @@ blasto.dev already runs on Cloudflare, so use a Cloudflare R2 bucket there.
 Each step here is manual and needs a release decision.
 
 1. Raise `version` in `package.json` on `main`. Never reuse a published version.
-2. Run [Desktop packages](https://github.com/blastoinc/command-center-desktop/actions/workflows/packages.yml) on `main` with **sign** checked. All three signed jobs must pass. See [signing setup](signing.md).
+2. Push the tag `v<version>` from that commit, or run [Desktop packages](https://github.com/blastoinc/command-center-desktop/actions/workflows/packages.yml) on `main`. Release builds always sign. All three signed jobs must pass. See [signing setup](CODE_SIGNING.md).
 3. Download `signed-macOS`, `signed-Windows` and `signed-Linux`. Never publish an `unsigned-` artifact. Install and open each one on a clean computer.
 4. Create a GitHub Release in this repository for the tag `v<version>`, on the commit that was signed. Attach the files and link the workflow run. This is the internal record. Workflow artifacts expire.
 5. Put the same files in one folder and upload them:

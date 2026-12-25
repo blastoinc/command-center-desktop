@@ -11,10 +11,10 @@ const publicKey = 'blasto-release-key.asc';
 
 export const credentials = {
   darwin: ['MACOS_CERTIFICATE_P12', 'MACOS_CERTIFICATE_PASSWORD', 'APPLE_API_KEY_P8',
-    'APPLE_API_KEY_ID', 'APPLE_API_ISSUER_ID'],
+    'APPLE_API_KEY_ID', 'APPLE_API_ISSUER_ID', 'APPLE_TEAM_ID'],
   linux: ['LINUX_GPG_PRIVATE_KEY', 'LINUX_GPG_PASSPHRASE', 'LINUX_GPG_FINGERPRINT'],
   win32: ['AZURE_SIGNING_ENDPOINT', 'AZURE_SIGNING_ACCOUNT', 'AZURE_CERTIFICATE_PROFILE', 'AZURE_CLIENT_ID',
-    'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_SIGNER_NAME']
+    'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID']
 };
 
 export function parseArgs(args, platform) {
@@ -31,11 +31,17 @@ export function parseArgs(args, platform) {
 export function checkCredentials(platform, env) {
   const names = credentials[platform];
   if (!names) throw new Error('Signing is not supported on ' + platform + '.');
-  if (env.GITHUB_ACTIONS === 'true' && env.GITHUB_REF !== 'refs/heads/main') {
-    throw new Error('Signed builds run from main only.');
+  if (env.GITHUB_ACTIONS === 'true') {
+    const ref = env.GITHUB_REF || '';
+    const tagged = /^refs\/tags\/v/.test(ref);
+    if (ref !== 'refs/heads/main' && !tagged) {
+      throw new Error('Signed builds run from main or a v* tag only.');
+    }
   }
   const missing = names.filter(name => !env[name]?.trim());
-  if (missing.length) throw new Error('Signing is on, but these settings are missing: ' + missing.join(', '));
+  if (missing.length) {
+    throw new Error('Signing is on, but these secrets or variables are missing: ' + missing.join(', '));
+  }
   if (platform === 'linux') fingerprint(env);
   if (platform === 'darwin') {
     if (!/^[A-Z0-9]{10}$/.test(env.APPLE_API_KEY_ID.trim())) {
@@ -43,6 +49,9 @@ export function checkCredentials(platform, env) {
     }
     if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(env.APPLE_API_ISSUER_ID.trim())) {
       throw new Error('APPLE_API_ISSUER_ID must be a GUID.');
+    }
+    if (!/^[A-Z0-9]{10}$/.test(env.APPLE_TEAM_ID.trim())) {
+      throw new Error('APPLE_TEAM_ID must be the 10-character Apple Team ID.');
     }
     if (!/BEGIN (PRIVATE KEY|EC PRIVATE KEY)/.test(env.APPLE_API_KEY_P8)) {
       throw new Error('APPLE_API_KEY_P8 must be the App Store Connect API key in PEM form.');
@@ -68,7 +77,7 @@ function fingerprint(env) {
 
 // Keep signing credentials away from every child process that does not use them.
 export function withoutCredentials(env) {
-  const signing = new Set(Object.values(credentials).flat());
+  const signing = new Set([...Object.values(credentials).flat(), 'AZURE_SIGNER_NAME']);
   return Object.fromEntries(Object.entries(env)
     .filter(([name]) => !signing.has(name) && !/^(WIN_)?CSC_|^APPLE_|^MAC_|^MACOS_|^LINUX_GPG_|^AZURE_/.test(name)));
 }
@@ -121,11 +130,46 @@ export function signLinux(dist, env) {
   }
 }
 
-function verifyMac(dist) {
-  const apps = readdirSync(dist).filter(name => /^mac(-|$)/.test(name))
+function macApps(dist) {
+  return readdirSync(dist).filter(name => /^mac(-|$)/.test(name))
     .map(name => join(dist, name, 'Command Center.app')).filter(existsSync);
+}
+
+function macDisks(dist) {
+  return readdirSync(dist).filter(name => name.endsWith('.dmg')).map(name => join(dist, name));
+}
+
+function notarizeFile(file, env, keyPath) {
+  const submitted = run('xcrun', ['notarytool', 'submit', file, '--key', keyPath,
+    '--key-id', env.APPLE_API_KEY_ID, '--issuer', env.APPLE_API_ISSUER_ID,
+    '--wait', '--timeout', '30m', '--output-format', 'json']);
+  let status;
+  try {
+    status = JSON.parse(submitted.stdout).status;
+  } catch {
+    throw new Error('Apple notarization of ' + file + ' did not return a status.');
+  }
+  if (status !== 'Accepted') throw new Error('Apple did not accept ' + file + ' for notarization.');
+}
+
+function stapleMac(dist, env, keyPath) {
+  const apps = macApps(dist);
+  const disks = macDisks(dist);
+  if (!apps.length) throw new Error('No macOS bundle to staple.');
+  if (!disks.length) throw new Error('No macOS disk image to staple.');
+  for (const app of apps) run('xcrun', ['stapler', 'staple', app]);
+  for (const disk of disks) {
+    notarizeFile(disk, env, keyPath);
+    run('xcrun', ['stapler', 'staple', disk]);
+  }
+}
+
+function verifyMac(dist, env) {
+  const apps = macApps(dist);
+  const disks = macDisks(dist);
   if (!apps.length) throw new Error('No macOS bundle to verify.');
-  let team;
+  if (!disks.length) throw new Error('No macOS disk image to verify.');
+  const expectedTeam = env.APPLE_TEAM_ID.trim();
   for (const app of apps) {
     run('codesign', ['--verify', '--deep', '--strict', app]);
     const details = run('codesign', ['--display', '--verbose=2', app]).stderr;
@@ -133,11 +177,16 @@ function verifyMac(dist) {
     if (!/^Authority=Developer ID Application: /m.test(details) || !found) {
       throw new Error(app + ' is not signed by a Developer ID Application certificate.');
     }
+    if (found !== expectedTeam) throw new Error(app + ' was not signed by APPLE_TEAM_ID.');
     if (!/flags=.*runtime/.test(details)) throw new Error(app + ' is not signed with the hardened runtime.');
-    if (team && team !== found) throw new Error(app + ' was signed by a different team.');
-    team = found;
+    if (!/^Timestamp=/m.test(details)) throw new Error(app + ' is not signed with a secure timestamp.');
     run('xcrun', ['stapler', 'validate', app]);
     run('spctl', ['--assess', '--type', 'execute', app]);
+  }
+  for (const disk of disks) {
+    run('codesign', ['--verify', '--strict', disk]);
+    run('xcrun', ['stapler', 'validate', disk]);
+    run('spctl', ['--assess', '--type', 'open', '--context', 'context:primary-signature', disk]);
   }
 }
 
@@ -176,9 +225,11 @@ function main() {
         CSC_KEY_PASSWORD: env.MACOS_CERTIFICATE_PASSWORD,
         APPLE_API_KEY: keyPath,
         APPLE_API_KEY_ID: env.APPLE_API_KEY_ID,
-        APPLE_API_ISSUER: env.APPLE_API_ISSUER_ID
+        APPLE_API_ISSUER: env.APPLE_API_ISSUER_ID,
+        APPLE_TEAM_ID: env.APPLE_TEAM_ID
       });
-      verifyMac(dist);
+      stapleMac(dist, env, keyPath);
+      verifyMac(dist, env);
       console.log('Built, signed and notarized the macOS packages.');
     } finally {
       rmSync(work, {recursive: true, force: true});
