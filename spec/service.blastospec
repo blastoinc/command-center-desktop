@@ -25,7 +25,15 @@
     "ships": ["dist-app/","docs/en.md","docs/es.md","LICENSE","package.json"],
     "excluded": ["src/","preview/","contracts/","test/","spec/","scripts/","source maps"],
     "bundle": "scripts/bundle-app.mjs",
-    "verify": "scripts/verify-compiled.mjs"
+    "verify": "scripts/verify-compiled.mjs",
+    "signing": {
+      "docs": "docs/CODE_SIGNING.md",
+      "pullRequests": "unsigned",
+      "releases": "v* tags and manual runs on main always sign and fail closed",
+      "windows": "Azure Artifact Signing with GitHub OIDC. Azure identifiers are repository variables. AZURE_SIGNER_NAME is an optional secret.",
+      "macos": "Developer ID Application, hardened runtime, notarytool with an App Store Connect API key, and stapled .app and .dmg files.",
+      "linux": "GPG detached signatures checked against LINUX_GPG_FINGERPRINT."
+    }
   },
   "ai": {"model_id":"astra-6.3-ultra","env":"ASTRA_MODEL_ID","fallback":false,"gateway":"/api/chief-of-staff/turn"},
   "switcher": {

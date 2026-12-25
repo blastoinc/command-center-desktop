@@ -25,6 +25,8 @@ mac:
   target: [dmg, zip]
   extendInfo:
     NSMicrophoneUsageDescription: Command Center uses the microphone for voice commands.
+dmg:
+  sign: true
 win:
   target: [nsis]
 linux:
