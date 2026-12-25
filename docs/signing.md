@@ -16,11 +16,13 @@ The run uploads `signed-macOS`, `signed-Linux` and `signed-Windows` as workflow 
 
 Add everything under **Settings → Secrets and variables → Actions** in [this repository](https://github.com/blastoinc/command-center-desktop/settings/secrets/actions). You need admin access. The commands below use the [GitHub CLI](https://cli.github.com/) and prompt for each value, so nothing lands in your shell history.
 
-| Platform | Secrets | Variables |
-| --- | --- | --- |
-| macOS | `MAC_CERTIFICATE`, `MAC_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | None |
-| Linux | `LINUX_GPG_PRIVATE_KEY`, `LINUX_GPG_PASSPHRASE` | `LINUX_GPG_FINGERPRINT` |
-| Windows | `AZURE_SIGNER_NAME` | `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_CERTIFICATE_PROFILE`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` |
+| Platform | Secrets |
+| --- | --- |
+| macOS | `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` |
+| Linux | `LINUX_GPG_PRIVATE_KEY`, `LINUX_GPG_PASSPHRASE`, `LINUX_GPG_FINGERPRINT` |
+| Windows | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_CERTIFICATE_PROFILE`, `AZURE_SIGNER_NAME` |
+
+`APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `LINUX_GPG_FINGERPRINT` and the six Azure identifiers also work as repository variables with the same names. A signed job reads the secret first, then the variable. It fails if both are empty.
 
 Use repository settings. The organization is on the GitHub Free plan, where private repositories cannot use environments or organization secrets. Settings saved in another repository, including the `blasto-windows-signing` environment in `blastoinc/blasto`, are not visible here.
 
@@ -33,22 +35,22 @@ You need a paid [Apple Developer Program](https://developer.apple.com/programs/)
 1. On a Mac, open **Keychain Access → Certificate Assistant → Request a Certificate From a Certificate Authority**. Enter your email address, choose **Saved to disk** and save the request.
 2. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/certificates/list), add a certificate. Choose **Developer ID Application**, not Developer ID Installer or Apple Distribution. Upload the request, then download and open the certificate.
 3. In Keychain Access, under **login → My Certificates**, find **Developer ID Application: your name (team ID)**. Expand it to confirm that it has a private key. Export it as a `.p12` file with a strong password.
-4. Sign in to [account.apple.com](https://account.apple.com/) with the Apple Account that will notarize. Under **Sign-In and Security → App-Specific Passwords**, create one for notarization. The account must belong to the developer team.
-5. Copy the 10-character Team ID from [Membership details](https://developer.apple.com/account#MembershipDetailsCard).
+4. As an admin, open [App Store Connect → Users and Access → Integrations](https://appstoreconnect.apple.com/access/integrations/api) and choose **Team Keys**. Individual keys do not work for notarization. Create a key with the **Developer** role and download the `.p8` file. Apple lets you download it only once.
+5. Copy the **Key ID** and the **Issuer ID** from that page.
 6. Save the five secrets:
 
 ```sh
 R=blastoinc/command-center-desktop
-base64 -i DeveloperID.p12 | gh secret set MAC_CERTIFICATE -R $R
-gh secret set MAC_PASSWORD -R $R
-gh secret set APPLE_ID -R $R
-gh secret set APPLE_APP_SPECIFIC_PASSWORD -R $R
-gh secret set APPLE_TEAM_ID -R $R
+base64 -i DeveloperID.p12 | gh secret set MACOS_CERTIFICATE_P12 -R $R
+gh secret set MACOS_CERTIFICATE_PASSWORD -R $R
+gh secret set APPLE_API_KEY_P8 -R $R < AuthKey_YOUR_KEY_ID.p8
+gh secret set APPLE_API_KEY_ID -R $R
+gh secret set APPLE_API_ISSUER_ID -R $R
 ```
 
-7. Keep a backup of the `.p12` and its password in your password manager. Delete the loose copy.
+7. Keep a backup of the `.p12`, its password and the `.p8` in your password manager. Delete the loose copies.
 
-The build signs with the hardened runtime and the [entitlements](../packaging/entitlements.mac.plist), sends the app to Apple, and staples the notarization ticket. It then checks the signature, the Team ID, the ticket and Gatekeeper. The DMG and ZIP contain the stapled app. The DMG container is not signed separately.
+The build signs with the hardened runtime and the [entitlements](../packaging/entitlements.mac.plist), sends the app to Apple with `notarytool`, and staples the notarization ticket. It then checks the signature, the hardened runtime, the ticket and Gatekeeper. The DMG and ZIP contain the stapled app. The DMG container is not signed separately.
 
 The job builds for the runner's architecture, which is Apple silicon.
 
@@ -70,13 +72,13 @@ R=blastoinc/command-center-desktop
 FPR=PASTE_THE_FINGERPRINT
 gpg --armor --export-secret-keys "$FPR" | gh secret set LINUX_GPG_PRIVATE_KEY -R $R
 gh secret set LINUX_GPG_PASSPHRASE -R $R
-gh variable set LINUX_GPG_FINGERPRINT -R $R --body "$FPR"
+gh secret set LINUX_GPG_FINGERPRINT -R $R --body "$FPR"
 ```
 
 3. Back up the private key, the passphrase and the revocation certificate offline. GPG stores the certificate in `~/.gnupg/openpgp-revocs.d/`.
 4. Extend the expiry with `gpg --quick-set-expire "$FPR" 2y` before it runs out. Then update `LINUX_GPG_PRIVATE_KEY` and publish the public key again.
 
-The build writes a detached signature next to each package, such as `command-center-desktop_1.0.0_amd64.deb.asc`. It also writes `SHA256SUMS`, `SHA256SUMS.asc` and the public key, `command-center-signing-key.asc`. It checks each signature against the fingerprint.
+The build writes a detached armored signature next to each package, such as `command-center-desktop_1.0.0_amd64.deb.asc`. It also writes `SHA256SUMS`, `SHA256SUMS.asc` and the public key, `blasto-release-key.asc`. It checks each signature against `LINUX_GPG_FINGERPRINT`.
 
 AppImage and `dpkg` do not check these signatures on their own. Customers verify them with the commands in [distribution](distribution.md#verify-a-download).
 
@@ -99,22 +101,22 @@ This follows the pattern in [blastoinc/blasto](https://github.com/blastoinc/blas
 The subject limits signing to workflows on `main`. The numbers are the permanent GitHub IDs for the organization and this repository.
 
 4. Open the certificate profile. In **Access control (IAM) → Add role assignment**, give the app the **Artifact Signing Certificate Profile Signer** role. Assign it on this profile only.
-5. Save the six variables and the secret:
+5. Save the seven secrets:
 
-| Kind | Name | Value |
-| --- | --- | --- |
-| Variable | `AZURE_CLIENT_ID` | App registration → Application (client) ID |
-| Variable | `AZURE_TENANT_ID` | App registration → Directory (tenant) ID |
-| Variable | `AZURE_SUBSCRIPTION_ID` | Signing account → Subscription ID |
-| Variable | `AZURE_SIGNING_ENDPOINT` | Signing account → Account URI, such as `https://eus.codesigning.azure.net` |
-| Variable | `AZURE_SIGNING_ACCOUNT` | Signing account name |
-| Variable | `AZURE_CERTIFICATE_PROFILE` | Certificate profile name |
-| Secret | `AZURE_SIGNER_NAME` | Common name on the certificate, without `CN=`. Case matters |
+| Name | Value |
+| --- | --- |
+| `AZURE_CLIENT_ID` | App registration → Application (client) ID |
+| `AZURE_TENANT_ID` | App registration → Directory (tenant) ID |
+| `AZURE_SUBSCRIPTION_ID` | Signing account → Subscription ID |
+| `AZURE_SIGNING_ENDPOINT` | Signing account → Account URI, such as `https://eus.codesigning.azure.net` |
+| `AZURE_SIGNING_ACCOUNT` | Signing account name |
+| `AZURE_CERTIFICATE_PROFILE` | Certificate profile name |
+| `AZURE_SIGNER_NAME` | Common name on the certificate, without `CN=`. Case matters |
 
 ```sh
 R=blastoinc/command-center-desktop
 for name in CLIENT_ID TENANT_ID SUBSCRIPTION_ID SIGNING_ENDPOINT SIGNING_ACCOUNT CERTIFICATE_PROFILE; do
-  gh variable set "AZURE_$name" -R $R
+  gh secret set "AZURE_$name" -R $R
 done
 gh secret set AZURE_SIGNER_NAME -R $R
 ```

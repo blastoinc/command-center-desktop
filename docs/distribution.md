@@ -60,12 +60,13 @@ The result should say `accepted` and `source=Notarized Developer ID`.
 Get-AuthenticodeSignature ".\Command Center Setup 1.0.0.exe" | Format-List Status, SignerCertificate
 ```
 
-**Linux.** Download the package, its `.asc` file and `command-center-signing-key.asc`.
+**Linux.** Download the package, its `.asc` file and `blasto-release-key.asc`.
 
 ```sh
-gpg --show-keys --with-fingerprint command-center-signing-key.asc
-gpg --import command-center-signing-key.asc
+gpg --show-keys --with-fingerprint blasto-release-key.asc
+gpg --import blasto-release-key.asc
 gpg --verify command-center-desktop_1.0.0_amd64.deb.asc command-center-desktop_1.0.0_amd64.deb
+gpg --verify SHA256SUMS.asc SHA256SUMS
 ```
 
 Compare the fingerprint with the one on blasto.dev before importing. The last command should report a good signature. GPG also warns that the key is not certified, which is expected.
