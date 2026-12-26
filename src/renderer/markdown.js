@@ -45,9 +45,19 @@
     }
     return cleaned;
   }
+  // Finished parts wait as placeholders: \u0000, a letter, a number and \u0001. Text never holds those marks.
+  // An escape such as \* waits as its character code, so nothing reads it as formatting.
+  function restoreEscapes(value,show){
+    return value.replace(/\u0000E(\d+)\u0001/g,(_,code)=>show(String.fromCharCode(Number(code))));
+  }
   function extractCodes(value,codes){
     let out='',i=0;
     while(i<value.length){
+      if(value[i]==='\\'&&/[!-/:-@[-`{-~]/.test(value[i+1]||'')){
+        out+='\u0000E'+value.charCodeAt(i+1)+'\u0001';
+        i+=2;
+        continue;
+      }
       if(value[i]==='`'){
         let n=0;
         while(value[i+n]==='`') n++;
@@ -67,7 +77,7 @@
           let code=value.slice(i+n,found);
           if(code.startsWith(' ')&&code.endsWith(' ')&&/[^ ]/.test(code)) code=code.slice(1,-1);
           codes.push('<code>'+escapeHtml(code)+'</code>');
-          out+='\u0000C'+(codes.length-1)+'\u0000';
+          out+='\u0000C'+(codes.length-1)+'\u0001';
           i=found+n;
           continue;
         }
@@ -114,11 +124,11 @@
           const j=parens.get(close+1);
           if(j!==undefined){
             const label=value.slice(i+1,close);
-            const href=value.slice(close+2,j).replace(/\s+(?:"[^"]*"|'[^']*')\s*$/,'');
+            const href=restoreEscapes(value.slice(close+2,j),ch=>ch).replace(/\s+(?:"[^"]*"|'[^']*')\s*$/,'');
             const safe=safeHref(href);
             if(safe&&!label.includes('\n')){
               links.push({label,href:safe});
-              out+='\u0000L'+(links.length-1)+'\u0000';
+              out+='\u0000L'+(links.length-1)+'\u0001';
               i=j+1;
               continue;
             }
@@ -136,13 +146,13 @@
     const parts=[];
     const hold=tag=>(_,inner)=>{
       parts.push('<'+tag+'>'+mark(inner)+'</'+tag+'>');
-      return '\u0000M'+(parts.length-1)+'\u0000';
+      return '\u0000M'+(parts.length-1)+'\u0001';
     };
     const mark=text=>text.replace(/~~([^~\n]+)~~/g,hold('del'))
       .replace(STRONG,hold('strong')).replace(STRONG_LINE,hold('strong'))
       .replace(/(?<!\*)\*(?!\s)([^*\n]*[^*\s])\*(?!\*)/g,hold('em'))
       .replace(/(?<![A-Za-z0-9_])_(?!\s)([^_\n]*[^_\s])_(?![A-Za-z0-9_])/g,hold('em'));
-    const restore=text=>text.replace(/\u0000M(\d+)\u0000/g,(all,n)=>parts[n]===undefined?'':restore(parts[n]));
+    const restore=text=>text.replace(/\u0000M(\d+)\u0001/g,(all,n)=>parts[n]===undefined?'':restore(parts[n]));
     return restore(mark(value));
   }
   function renderInline(text,nested,sharedCodes){
@@ -150,21 +160,21 @@
     let value=String(text??'');
     if(!sharedCodes) value=extractCodes(value,codes);
     if(!nested) value=extractLinks(value,links);
-    if(!nested) value=value.replace(/(^|[\s(*_~])((?:https?:\/\/|mailto:)[^\s<\u0000]+)/gi,(all,lead,href,at,whole)=>{
+    if(!nested) value=value.replace(/(^|[\s(*_~])((?:https?:\/\/|mailto:)(?:[^\s<\u0000\u0001]|\u0000E\d+\u0001)+)/gi,(all,lead,href,at,whole)=>{
       const cleaned=trimBareUrl(href,whole.slice(0,at+lead.length));
-      const safe=safeHref(cleaned);
+      const safe=safeHref(restoreEscapes(cleaned,ch=>ch));
       if(!safe) return all;
       links.push({label:cleaned,href:safe,plain:true});
-      return lead+'\u0000L'+(links.length-1)+'\u0000'+href.slice(cleaned.length);
+      return lead+'\u0000L'+(links.length-1)+'\u0001'+href.slice(cleaned.length);
     });
     value=escapeHtml(value);
     value=renderEmphasis(value);
-    value=value.replace(/\u0000L(\d+)\u0000/g,(_,n)=>{
+    value=value.replace(/\u0000L(\d+)\u0001/g,(_,n)=>{
       const link=links[Number(n)];
       if(!link) return '';
       return '<a href="'+escapeHtml(link.href)+'" target="_blank" rel="noopener noreferrer">'+(link.plain?escapeHtml(link.label):renderInline(link.label,true,codes))+'</a>';
     });
-    if(!sharedCodes) value=value.replace(/\u0000C(\d+)\u0000/g,(_,n)=>codes[Number(n)]);
+    if(!sharedCodes) value=restoreEscapes(value,escapeHtml).replace(/\u0000C(\d+)\u0001/g,(_,n)=>codes[Number(n)]);
     return value;
   }
   function splitRow(line){
@@ -207,13 +217,13 @@
     return line.slice(n);
   }
   function fenceOpen(line){
-    const match=/^(\s*)(`{3,})([^`]*)$/.exec(line);
+    const match=/^(\s*)(`{3,}(?!.*`)|~{3,})(.*)$/.exec(line);
     if(!match) return;
-    return {indent:match[1].length,ticks:match[2].length,lang:match[3]};
+    return {indent:match[1].length,ticks:match[2],lang:match[3]};
   }
   function fenceClose(line,ticks,maxIndent){
-    const match=/^(\s*)(`{3,})\s*$/.exec(line);
-    if(!match||match[2].length<ticks) return false;
+    const match=/^(\s*)(`{3,}|~{3,})\s*$/.exec(line);
+    if(!match||!match[2].startsWith(ticks)) return false;
     return match[1].length<=maxIndent;
   }
   function leadingIndent(line){
@@ -290,13 +300,13 @@
   }
   function isBlockStart(lines,i){
     const line=lines[i];
-    return !line.trim()||/^ {0,3}`{3,}/.test(line)||/^ {0,3}#{1,6}\s+/.test(line)||/^ {0,3}>\s?/.test(line)
+    return !line.trim()||/^ {0,3}(?:`{3}|~{3})/.test(line)||/^ {0,3}#{1,6}\s+/.test(line)||/^ {0,3}>\s?/.test(line)
       ||!!listItem(line)||isTableStart(lines,i);
   }
   // Deeper quotes stay plain text, so a hostile reply cannot exhaust the stack.
   const MAX_QUOTES=12;
   function renderMarkdown(source,depth=0){
-    const lines=String(source??'').replace(/\r\n?/g,'\n').split('\n');
+    const lines=String(source??'').replace(/[\u0000\u0001]/g,'').replace(/\r\n?/g,'\n').split('\n');
     const html=[];
     let i=0;
     while(i<lines.length){
