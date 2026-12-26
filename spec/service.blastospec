@@ -85,7 +85,7 @@
     "restore": "On launch, window focus, and shared file changes, restore activeAccountId or the most recently used account. An open account that another app removed closes first, even when the next account cannot open.",
     "switcher": "Top-right avatar menu switches accounts, links a mobile device with a QR code, adds another account, signs out, and signs out of all accounts when two or more are saved. Switching accounts closes open panels from the previous Worker.",
     "origin": "The Worker address changes only together with its session. Adding an account never sends the current token to the new address.",
-    "client": "Each account keeps the clientId that received its tokens. Core renews a token only for that client. Fields saved by other Blasto apps are kept. A rejected stale refresh grant adopts newer shared tokens, with the client that owns them, instead of removing the account. A renewal never undoes an account switch made in another app.",
+    "client": "Each account keeps the clientId that received its tokens. Core renews a token only for that client. Fields saved by other Blasto apps are kept. Wait up to 5 seconds for a key file that another app is still writing. A rejected stale refresh grant adopts newer shared tokens, with the client that owns them, instead of removing the account. A renewal never undoes an account switch made in another app.",
     "subject": "Each account keeps the Core subject even when the ID token is absent.",
     "signOut": "Sign out ends the Core session and then restores the next saved account. Sign out of all accounts ends every saved Core session. A Core that does not confirm is reported, and the local accounts are removed either way."
   },
