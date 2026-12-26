@@ -1,0 +1,122 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {encode,svg}=require('../src/qr');
+const {createQrLogin,qrPayload}=require('../src/qr-login');
+const {bridge}=require('../src/main');
+
+test('QR payloads follow the Core v1 approve and link URLs',()=>{
+  assert.equal(
+    qrPayload('https://core.example','approve',{challenge:'chal-1'}),
+    'blasto://qr-login?v=1&core=https%3A%2F%2Fcore.example&mode=approve&challenge=chal-1'
+  );
+  assert.equal(
+    qrPayload('https://core.example','link',{code:'link-9'}),
+    'blasto://qr-login?v=1&core=https%3A%2F%2Fcore.example&mode=link&code=link-9'
+  );
+});
+
+test('the QR encoder draws finder patterns for a login payload',()=>{
+  const payload=qrPayload('https://core.example','approve',{challenge:'chal-1'});
+  const {size,modules}=encode(payload);
+  assert.ok(size>=21);
+  for(const [row,col] of [[0,0],[0,size-7],[size-7,0]]){
+    assert.equal(modules[row][col],1);
+    assert.equal(modules[row+1][col+1],0);
+    assert.equal(modules[row+3][col+3],1);
+  }
+  assert.match(svg(payload),/^<svg /);
+});
+
+test('QR approve creates a challenge, polls with the poll token and returns tokens only in main',async()=>{
+  const calls=[];
+  const qr=createQrLogin({
+    fetchImpl:async(url,init)=>{
+      calls.push({url:String(url),method:init.method||'GET',headers:init.headers,body:init.body&&JSON.parse(init.body)});
+      if(String(url).endsWith('/api/auth/qr/create'))
+        return Response.json({challengeId:'chal-1',pollToken:'poll-secret',expiresIn:120});
+      return Response.json({
+        status:'approved',access_token:'access-qr',refresh_token:'refresh-qr',id_token:'id-qr',
+        expires_in:300,email:'sam@example.com',name:'Sam'
+      });
+    }
+  });
+  const started=await qr.start({mode:'approve',coreUrl:'https://core.example',baseUrl:'https://command.example'});
+  assert.equal(started.ok,true);
+  assert.equal(started.qr,'blasto://qr-login?v=1&core=https%3A%2F%2Fcore.example&mode=approve&challenge=chal-1');
+  assert.equal(started.pollToken,undefined);
+  assert.match(started.svg,/^<svg /);
+  const pending=await qr.poll();
+  assert.equal(pending.status,'approved');
+  assert.equal(pending.tokens.accessToken,'access-qr');
+  assert.equal(calls[0].body.mode,'approve');
+  assert.equal(calls[1].headers['X-QR-Poll-Token'],'poll-secret');
+  assert.match(calls[1].url,/challengeId=chal-1/);
+});
+
+test('QR link can show a code when Core omits a poll token',async()=>{
+  const qr=createQrLogin({
+    fetchImpl:async()=>Response.json({code:'link-9',expiresIn:90})
+  });
+  const started=await qr.start({mode:'link',coreUrl:'https://core.example',token:'session-secret'});
+  assert.equal(started.qr,'blasto://qr-login?v=1&core=https%3A%2F%2Fcore.example&mode=link&code=link-9');
+  assert.equal((await qr.poll()).status,'pending');
+});
+
+test('QR link uses the signed-in token and never returns that token',async()=>{
+  const calls=[];
+  const qr=createQrLogin({
+    fetchImpl:async(url,init)=>{
+      calls.push({url:String(url),headers:init.headers,body:init.body&&JSON.parse(init.body)});
+      if(String(url).endsWith('/api/auth/qr/create'))
+        return Response.json({challengeId:'chal-2',pollToken:'poll-link',code:'link-9',expiresIn:90});
+      return Response.json({status:'pending'});
+    }
+  });
+  const started=await qr.start({mode:'link',coreUrl:'https://core.example',token:'session-secret'});
+  assert.equal(started.qr,'blasto://qr-login?v=1&core=https%3A%2F%2Fcore.example&mode=link&code=link-9');
+  assert.equal(started.token,undefined);
+  assert.equal(calls[0].headers.Authorization,'Bearer session-secret');
+  assert.equal(calls[0].body.mode,'link');
+  const polled=await qr.poll();
+  assert.equal(polled.status,'pending');
+  assert.ok(!JSON.stringify(started).includes('session-secret'));
+  assert.ok(!JSON.stringify(polled).includes('poll-link'));
+});
+
+test('QR IPC starts approve login without returning poll tokens',async()=>{
+  const qr=createQrLogin({
+    fetchImpl:async url=>String(url).includes('/create')
+      ?Response.json({challengeId:'chal-1',pollToken:'poll-secret',expiresIn:60})
+      :Response.json({status:'pending'})
+  });
+  const handle=bridge({
+    request:async()=>({}),
+    sso:{signedIn:false,signIn:async()=>({ok:true}),signOut:async()=>({ok:true}),cancel(){}},
+    connect:async()=>({ok:true,coreUrl:'https://core.example'}),
+    qr,
+    accountState:Object.assign(()=>({}),{
+      completeQr:async()=>({ok:true,status:'approved'}),
+      startQrLink:async()=>({ok:false,code:'failed'})
+    })
+  });
+  const started=await handle('sso','qrStart',{baseUrl:'command.example'});
+  assert.equal(started.ok,true);
+  assert.equal(started.pollToken,undefined);
+  assert.ok(!JSON.stringify(started).includes('poll-secret'));
+  const polled=await handle('sso','qrPoll');
+  assert.equal(polled.status,'pending');
+});
+
+test('the signed-out screen keeps a semantic form and QR actions',()=>{
+  const app=readFileSync('src/renderer/app.js','utf8');
+  const preload=readFileSync('src/preload.js','utf8');
+  assert.match(app,/card\.method='post'/);
+  assert.match(app,/card\.autocomplete='on'/);
+  assert.match(app,/start\.type='submit'/);
+  assert.match(app,/sso_qrSignIn/);
+  assert.match(app,/sso_linkDevice/);
+  assert.doesNotMatch(app,/autocomplete=['"]off['"]/);
+  assert.match(preload,/qr:/);
+});

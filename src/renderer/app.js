@@ -1,7 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s);
-const {request,sso,onNavigate,theme,accounts}=window.center;
-let locale=localStorage.getItem('locale'),settings,home,sequence=0,themeReady=false,loginError='',addingAccount=false;
+const {request,sso,onNavigate,theme,accounts,qr}=window.center;
+let locale=localStorage.getItem('locale'),settings,home,sequence=0,themeReady=false,loginError='',addingAccount=false,qrActive=false,qrTimer=0;
 const t=key=>settings?.labels[key]??key;
 const kit=()=>window.BlastoUI;
 const renderApps=createAppSwitcher($('#switcher'),t,window.center);
@@ -121,6 +121,12 @@ function fillAccountMenu(state,active){
     };
     menu.append(row);
   }
+  const link=node('button',t('sso_linkDevice'),async()=>{
+    closeAccountMenu();
+    await showLinkQr();
+  });
+  link.className='account-row';
+  link.setAttribute('role','menuitem');
   const add=node('button',t('sso_addAccount'),async()=>{
     closeAccountMenu();
     addingAccount=true;
@@ -138,7 +144,7 @@ function fillAccountMenu(state,active){
   });
   out.className='account-row';
   out.setAttribute('role','menuitem');
-  menu.append(add,out);
+  menu.append(link,add,out);
   if(state.accounts.length>1){
     const all=node('button',t('sso_signOutAll'),async()=>{
       closeAccountMenu();
@@ -189,17 +195,126 @@ async function startSignIn(baseUrl,coreUrl,message,button){
     button.disabled=false;
   }
 }
-async function renderLogin(retry){
+function haltQr(){
+  qrActive=false;
+  if(qrTimer){clearInterval(qrTimer);qrTimer=0;}
+}
+async function stopQr(){
+  haltQr();
+  await qr?.('sso','qrCancel').catch(()=>{});
+}
+function paintQr(card,session,hint){
+  const image=node('div');
+  image.className='signin-qr';
+  image.innerHTML=session.svg||'';
+  const countdown=node('p');
+  countdown.className='signin-countdown';
+  const tick=()=>{
+    const left=Math.max(0,Math.ceil((session.expiresAt-Date.now())/1000));
+    countdown.textContent=t('sso_qrExpires').replace('{seconds}',String(left));
+    return left;
+  };
+  tick();
+  card.append(image,node('p',hint),countdown);
+  return {countdown,tick};
+}
+async function startQrLogin(baseUrl,coreUrl,message){
+  haltQr();
+  if(!baseUrl){
+    loginError=t('sso_error_invalid_url');
+    message.setAttribute('role','alert');
+    message.textContent=loginError;
+    return;
+  }
+  try{localStorage.setItem('blastoUrl',baseUrl);}catch{}
+  const started=await qr('sso','qrStart',{baseUrl,coreUrl}).catch(()=>({code:'failed'}));
+  if(!started.ok){
+    loginError=t('sso_error_'+(started.code||'failed'));
+    await renderLogin(true);
+    return;
+  }
+  qrActive=true;
   const queue=$('#queue');
   const card=node('section');
   card.className='signin';
+  const {tick}=paintQr(card,started,t('sso_qrHint'));
+  const refreshQr=node('button',t('sso_qrRefresh'),()=>startQrLogin(baseUrl,coreUrl,message));
+  refreshQr.className='btn btn-secondary';
+  refreshQr.type='button';
+  const cancel=node('button',t('cancel'),()=>{void stopQr().then(refresh);});
+  cancel.className='btn btn-secondary';
+  cancel.type='button';
+  card.append(refreshQr,cancel);
+  queue.replaceChildren(card);
+  if(qrTimer)clearInterval(qrTimer);
+  qrTimer=setInterval(async()=>{
+    if(!qrActive)return;
+    if(!tick()){
+      await stopQr();
+      loginError=t('sso_error_timeout');
+      await renderLogin(true);
+      return;
+    }
+    const status=await qr('sso','qrPoll').catch(()=>({code:'failed'}));
+    if(status.status==='pending')return;
+    if(status.ok&&status.status==='approved'){
+      haltQr();
+      addingAccount=false;
+      loginError='';
+      await configure();
+      await syncTheme();
+      return;
+    }
+    await stopQr();
+    loginError=t('sso_error_'+(status.code||'failed'));
+    await renderLogin(true);
+  },1000);
+}
+async function showLinkQr(){
+  haltQr();
+  const started=await qr('accounts','qrLink').catch(()=>({code:'failed'}));
+  if(!started.ok){
+    panels.panel(t('sso_linkDevice'),node('p',t('sso_error_'+(started.code||'failed'))));
+    return;
+  }
+  qrActive=true;
+  const box=node('div');
+  box.className='signin';
+  const {tick}=paintQr(box,started,t('sso_linkHint'));
+  const refreshQr=node('button',t('sso_qrRefresh'),()=>{void showLinkQr();});
+  refreshQr.className='btn btn-secondary';
+  refreshQr.type='button';
+  box.append(refreshQr);
+  panels.panel(t('sso_linkDevice'),box);
+  if(qrTimer)clearInterval(qrTimer);
+  qrTimer=setInterval(async()=>{
+    if(!qrActive)return;
+    if(!tick()){
+      await stopQr();
+      return;
+    }
+    const status=await qr('accounts','qrPoll').catch(()=>({status:'pending'}));
+    if(status.status==='linked'||status.status==='approved'){
+      haltQr();
+      panels.close();
+    }
+  },1000);
+}
+async function renderLogin(retry){
+  await stopQr();
+  const queue=$('#queue');
+  const card=node('form');
+  card.method='post';
+  card.autocomplete='on';
+  card.className='signin';
+  card.setAttribute('action','');
   const logo=document.createElement('img');
   logo.src='repo-icons/command-center.svg';
   logo.alt='';
   logo.className='signin-logo';
   const saved=(()=>{try{return localStorage.getItem('blastoUrl')||'';}catch{return '';}})();
   const state=await sso('status').catch(()=>({}));
-  const url=Object.assign(node('input'),{type:'text',placeholder:'https://',
+  const url=Object.assign(node('input'),{type:'text',name:'url',placeholder:'https://',
     value:saved||state.baseUrl||'',autocomplete:'url',spellcheck:false});
   url.setAttribute('aria-label',t('sso_blastoUrl'));
   const field=node('label',t('sso_blastoUrl'));
@@ -208,27 +323,35 @@ async function renderLogin(retry){
   message.setAttribute('role',loginError?'alert':'status');
   const start=node('button',t('sso_signIn'));
   start.className='btn btn-primary';
-  start.onclick=()=>{
-    try{localStorage.setItem('blastoUrl',url.value.trim());}catch{}
-    startSignIn(url.value.trim(),core.value.trim(),message,start);
-  };
+  start.type='submit';
+  const qrButton=node('button',t('sso_qrSignIn'));
+  qrButton.className='btn btn-secondary';
+  qrButton.type='button';
   const more=node('details');
   more.className='signin-more';
   const summary=node('summary',t('sso_more'));
-  const core=Object.assign(node('input'),{type:'text',placeholder:'https://',
+  const core=Object.assign(node('input'),{type:'text',name:'core',placeholder:'https://',
     value:state.coreUrl||'',autocomplete:'url',spellcheck:false});
   const coreField=node('label',t('sso_coreUrl'));
   coreField.append(core);
   more.append(summary,coreField);
-  card.append(logo,node('h2','Command Center'),field,start,more,message);
+  card.onsubmit=event=>{
+    event.preventDefault();
+    try{localStorage.setItem('blastoUrl',url.value.trim());}catch{}
+    startSignIn(url.value.trim(),core.value.trim(),message,start);
+  };
+  qrButton.onclick=()=>startQrLogin(url.value.trim(),core.value.trim(),message);
+  card.append(logo,node('h2','Command Center'),field,start,qrButton,more,message);
   if(retry||loginError){
     const again=node('button',t('retry'),()=>{loginError='';refresh();});
     again.className='btn btn-secondary';
+    again.type='button';
     card.append(again);
   }
   if(addingAccount){
     const cancel=node('button',t('cancel'),()=>{addingAccount=false;refresh();});
     cancel.className='btn btn-secondary';
+    cancel.type='button';
     card.append(cancel);
   }
   queue.replaceChildren(card);
@@ -266,6 +389,7 @@ async function refresh(){
     const state=await account();
     $('nav').replaceChildren();$('#notice').replaceChildren();
     $('form').hidden=true;
+    if(qrActive)return;
     if(addingAccount||!state?.signedIn){
       const saved=await accounts?.('status').catch(()=>({accounts:[]}));
       await renderLogin(Boolean(loginError)||(!addingAccount&&saved?.accounts?.length>0));
@@ -280,7 +404,7 @@ async function refresh(){
   if(id!==sequence)return;
   addingAccount=false;
   loginError='';
-  if(JSON.stringify([home?.me,home?.modules])!==JSON.stringify([h.me,h.modules]))panels.close();
+  if(!qrActive&&JSON.stringify([home?.me,home?.modules])!==JSON.stringify([h.me,h.modules]))panels.close();
   const signedIn=!home;
   home=h;
   if(signedIn)void syncTheme();
@@ -325,7 +449,7 @@ document.addEventListener('click',event=>{
   if(!$('#account')?.contains(event.target))closeAccountMenu();
 });
 document.onkeydown=e=>{
-  if(e.key==='Escape'){panels.close();closeAccountMenu();}
+  if(e.key==='Escape'){if(qrActive&&home)void stopQr();panels.close();closeAccountMenu();}
   if(e.altKey&&e.code==='KeyA'){
     const item=home?.attention.find(i=>i.reason==='needs_approval');
     if(item)panels.item(item);

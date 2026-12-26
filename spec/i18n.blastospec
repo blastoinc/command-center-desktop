@@ -12,7 +12,7 @@
   "sso":{
     "catalogPrefix":"sso_",
     "errors":"Translate sso_error_ codes. Never display Core or network messages.",
-    "login":"Show Blasto URL, Sign in with Blasto Core, and a collapsed More options control."
+    "login":"Show Blasto URL, Sign in with Blasto Core, Sign in with QR code, and a collapsed More options control."
   },
   "trust_guardrails":{
     "catalogPrefix":"trust_",

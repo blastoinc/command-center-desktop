@@ -77,6 +77,9 @@ button.danger:hover{background:var(--blasto-danger-solid-hover)}
 .signin label{text-align:left}
 .signin-more{margin:16px 0 8px;text-align:left}
 .signin-more summary{cursor:pointer;color:var(--blasto-muted);font-weight:600}
+.signin-qr{display:grid;place-items:center;margin:12px 0}
+.signin-qr svg{width:192px;height:192px;border-radius:12px;background:#fff}
+.signin-countdown{color:var(--blasto-muted);margin:8px 0}
 .account-switcher{position:relative;flex:none}
 .account-avatar,.account-avatar img,.account-current img,.account-row img{
   width:32px;height:32px;border-radius:50%;object-fit:cover;display:grid;place-items:center}

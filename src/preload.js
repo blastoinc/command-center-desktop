@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('center',{
   request:(method,path,body)=>ipcRenderer.invoke('control',method,path,body),
   sso:(action,coreUrl,baseUrl)=>ipcRenderer.invoke('control','sso',action,{coreUrl,baseUrl}),
   accounts:(action,id)=>ipcRenderer.invoke('control','accounts',action,{id}),
+  qr:(scope,action,body)=>ipcRenderer.invoke('control',scope,action,body||{}),
   theme:(action,theme_preference)=>ipcRenderer.invoke('control','theme',action,{theme_preference}),
   onSwitcher:fn=>ipcRenderer.on('switcher',(_,state)=>fn(state)),
   onAccounts:fn=>ipcRenderer.on('accounts',()=>fn()),

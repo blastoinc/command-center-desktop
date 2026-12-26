@@ -6,6 +6,7 @@ const {createApiClient}=require('./api-client');
 const {createCoreSso,coreIssuer}=require('./core-sso');
 const {validOrigin,incomingOrigin}=require('./switcher');
 const {createSharedAccounts,normalizeBlastoUrl,allowedOrigin}=require('./shared-accounts');
+const {createQrLogin}=require('./qr-login');
 const theme=require('./theme');
 const shortcut='CommandOrControl+Shift+Space';
 const page=path.join(__dirname,'renderer/index.html');
@@ -30,7 +31,7 @@ function iconPath(name,packaged,resourcesPath){
   return packaged?path.join(resourcesPath,name):path.join(__dirname,'../packaging',name);
 }
 function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()=>{},defaultLocale='en',
-  accounts,connect,accountState}){
+  accounts,connect,accountState,qr}){
   let locale=defaultLocale,principal;
   async function coreOrigin(){
     if(sso?.active){
@@ -76,7 +77,26 @@ function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()
           return sso.signIn(body.coreUrl,languages[locale].sso_return);
         }
         case 'signOut': return sso.signOut();
-        case 'cancel': sso.cancel();return {ok:true};
+        case 'cancel': sso.cancel();qr?.cancel();return {ok:true};
+        case 'qrStart':{
+          if(!qr||!connect) return {ok:false,code:'failed'};
+          const baseUrl=normalizeBlastoUrl(body.baseUrl);
+          if(!baseUrl) return {ok:false,code:'invalid_url'};
+          const ready=await connect(baseUrl,body.coreUrl);
+          if(!ready.ok) return ready;
+          try{return await qr.start({mode:'approve',coreUrl:ready.coreUrl,baseUrl});}
+          catch{return {ok:false,code:'failed'};}
+        }
+        case 'qrPoll':{
+          if(!qr) return {ok:false,code:'failed'};
+          try{
+            const result=await qr.poll();
+            if(result.status==='approved') return accountState.completeQr(result);
+            const {tokens,profile,...safe}=result;
+            return safe;
+          }catch{return {ok:false,code:'failed'};}
+        }
+        case 'qrCancel': qr?.cancel();return {ok:true};
         default: throw Error();
       }
     }
@@ -89,6 +109,16 @@ function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()
         case 'signOut': return accountState.signOutCurrent();
         case 'signOutAll': return accountState.signOutAll();
         case 'restore': return accountState.restore();
+        case 'qrLink': return accountState.startQrLink();
+        case 'qrPoll':{
+          if(!qr) return {ok:false,code:'failed'};
+          try{
+            const result=await qr.poll();
+            const {tokens,profile,...safe}=result;
+            return safe;
+          }catch{return {ok:false,code:'failed'};}
+        }
+        case 'qrCancel': qr?.cancel();return {ok:true};
         default: throw Error();
       }
     }
@@ -135,6 +165,7 @@ function launch(e){
   const coreUrl=coreOriginForEnv(process.env);
   let sessionChanged=()=>{};
   const accounts=createSharedAccounts();
+  const qr=createQrLogin();
   let currentBaseUrl=origin,currentAccountId=null,applying=false;
   const sso=createCoreSso({openExternal:url=>e.shell.openExternal(url),
     clientId:process.env.BLASTO_CORE_CLIENT_ID||undefined,
@@ -229,7 +260,34 @@ function launch(e){
     async signOutAll(){
       accounts.clear();
       currentAccountId=null;
+      qr.cancel();
       return sso.signOut();
+    },
+    async completeQr(result){
+      if(!result?.tokens?.accessToken||!currentBaseUrl) return {ok:false,code:'failed'};
+      applying=true;
+      try{
+        const restored=await sso.restore({
+          coreUrl:result.coreUrl,email:result.profile?.email,displayName:result.profile?.displayName,
+          avatarUrl:result.profile?.avatarUrl,subject:result.profile?.subject,tokens:result.tokens
+        });
+        if(!restored.ok) return restored;
+        const saved=accounts.upsert({
+          baseUrl:currentBaseUrl,coreUrl:result.coreUrl,email:result.profile?.email,
+          subject:result.profile?.subject||result.profile?.email||'signed-in',
+          displayName:result.profile?.displayName,avatarUrl:result.profile?.avatarUrl,tokens:result.tokens
+        });
+        currentAccountId=saved.id;
+        return {ok:true,status:'approved'};
+      }catch{return {ok:false,code:'failed'};}
+      finally{applying=false;}
+    },
+    async startQrLink(){
+      const credentials=await sso.credentials().catch(()=>null);
+      const issuer=credentials?.origin||sso.snapshot()?.coreUrl||coreUrl;
+      if(!credentials?.token||!issuer) return {ok:false,code:'failed'};
+      try{return await qr.start({mode:'link',coreUrl:issuer,baseUrl:currentBaseUrl,token:credentials.token});}
+      catch{return {ok:false,code:'failed'};}
     }
   });
   app.setAsDefaultProtocolClient(protocol);
@@ -282,7 +340,7 @@ function launch(e){
       }
     });
     const handle=bridge({...api,sso,coreUrl,openExternal:url=>e.shell.openExternal(url),notify,defaultLocale,
-      accounts,connect,accountState});
+      accounts,connect,accountState,qr});
     sessionChanged=signedIn=>{
       api.disconnect();
       if(signedIn){void api.switcher.refresh(streamLocale);focus('refresh');return;}

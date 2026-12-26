@@ -12,11 +12,11 @@ The Worker authorizes each action. Review who a change applies to and the impact
 
 ## Blasto Core sign-in
 
-When the Worker reports `sso_enabled`, the signed-out card shows **Sign in with Blasto Core**. Core opens in the system browser, so one login works across Blasto apps. The app fills in the Core URL from the Worker's sign-in redirect or `CORE_URL`. A different Core URL can be entered under **More options**. Sign-in uses an authorization code with PKCE S256 and returns to `http://127.0.0.1:<port>/auth/callback`.
+When the Worker reports `sso_enabled`, the signed-out card shows **Sign in with Blasto Core**. Core opens in the system browser at the entered self-hosted URL, so password managers can match that origin and one login works across Blasto apps. **Sign in with QR code** shows a Core QR challenge that Command Center Mobile can approve. The app fills in the Core URL from the Worker's sign-in redirect or `CORE_URL`. A different Core URL can be entered under **More options**. Sign-in uses an authorization code with PKCE S256 and returns to `http://127.0.0.1:<port>/auth/callback`.
 
 `COMMAND_CENTER_SESSION` is optional with Core sign-in. After a Core sign-in, the Core token replaces both launch sessions. Tokens stay in the main process, are encrypted in the shared account store, and are renewed before they expire.
 
-The six Blasto desktop apps share `shared-accounts.json` in the OS Blasto directory. On launch, window focus, and file changes, Command Center restores the active account without asking for the Blasto URL again. The top-right account menu switches accounts, adds another account, signs out, and signs out of all accounts when two or more are saved.
+The six Blasto desktop apps share `shared-accounts.json` in the OS Blasto directory. On launch, window focus, and file changes, Command Center restores the active account without asking for the Blasto URL again. The top-right account menu switches accounts, links a mobile device with a QR code, adds another account, signs out, and signs out of all accounts when two or more are saved.
 
 **Sign out** removes the current account from the shared store. **Sign out of all accounts** clears the store, ends the Core session and opens the Core sign-out page to clear the browser session. A sign-out in another app takes effect here on the next window focus or shared file change, or when Core refuses the next token renewal.
 
