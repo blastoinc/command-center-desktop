@@ -291,3 +291,23 @@ test('Text next to code never reads as a placeholder',()=>{
     assert.equal(renderMarkdown('`a`'+text+'`b`'),'<p><code>a</code>'+text+'<code>b</code></p>')
   assert.equal(renderMarkdown('x\u0000E60\u0001y'),'<p>xE60y</p>')
 })
+
+test('Tilde fences keep code lines',()=>{
+  assert.equal(
+    renderMarkdown('~~~sh\nnpm ci\nnpm test\n~~~\nAfter'),
+    '<pre><code class="language-sh">npm ci\nnpm test</code></pre><p>After</p>'
+  );
+  assert.equal(
+    renderMarkdown('~~~~md\n~~~\nnpm test\n~~~\n~~~~'),
+    '<pre><code class="language-md">~~~\nnpm test\n~~~</code></pre>'
+  );
+});
+
+test('Backslash escapes keep Markdown punctuation literal',()=>{
+  assert.equal(renderMarkdown('Use \\*prod\\* as the literal glob.'),'<p>Use *prod* as the literal glob.</p>');
+  assert.equal(renderMarkdown('See \\[Docs](guide)'),'<p>See [Docs](guide)</p>');
+  assert.doesNotMatch(renderMarkdown('See \\[Docs](https://example.com)'),/>Docs<\/a>/);
+  assert.equal(renderMarkdown('A \\\\ slash'),'<p>A \\ slash</p>');
+  assert.equal(renderMarkdown('\\`code\\`'),'<p>`code`</p>');
+  assert.equal(renderMarkdown('`\\*prod\\*`'),'<p><code>\\*prod\\*</code></p>');
+});
