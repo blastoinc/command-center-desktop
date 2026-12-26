@@ -114,7 +114,7 @@
           const j=parens.get(close+1);
           if(j!==undefined){
             const label=value.slice(i+1,close);
-            const href=value.slice(close+2,j);
+            const href=value.slice(close+2,j).replace(/\s+(?:"[^"]*"|'[^']*')\s*$/,'');
             const safe=safeHref(href);
             if(safe&&!label.includes('\n')){
               links.push({label,href:safe});
@@ -129,12 +129,28 @@
     }
     return out;
   }
+  // Bold text can hold italic text. Each finished part is set aside, so tags always close in order.
+  const STRONG=/\*\*(?!\s|\*[^*\n]+\*{3})((?:[^*\n]|\*(?=\s)|\*(?!\s)[^*\n]*[^*\s]\*)+)(?<!\s)\*\*/g;
+  const STRONG_LINE=/(?<![A-Za-z0-9_])__(?!\s)((?:[^_\n]|(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])|(?<![A-Za-z0-9])_(?!\s)[^_\n]*[^_\s]_)+)(?<!\s)__(?![A-Za-z0-9_])/g;
+  function renderEmphasis(value){
+    const parts=[];
+    const hold=tag=>(_,inner)=>{
+      parts.push('<'+tag+'>'+mark(inner)+'</'+tag+'>');
+      return '\u0000M'+(parts.length-1)+'\u0000';
+    };
+    const mark=text=>text.replace(/~~([^~\n]+)~~/g,hold('del'))
+      .replace(STRONG,hold('strong')).replace(STRONG_LINE,hold('strong'))
+      .replace(/(?<!\*)\*(?!\s)([^*\n]*[^*\s])\*(?!\*)/g,hold('em'))
+      .replace(/(?<![A-Za-z0-9_])_(?!\s)([^_\n]*[^_\s])_(?![A-Za-z0-9_])/g,hold('em'));
+    const restore=text=>text.replace(/\u0000M(\d+)\u0000/g,(all,n)=>parts[n]===undefined?'':restore(parts[n]));
+    return restore(mark(value));
+  }
   function renderInline(text,nested,sharedCodes){
     const codes=sharedCodes||[],links=[];
     let value=String(text??'');
     if(!sharedCodes) value=extractCodes(value,codes);
     value=extractLinks(value,links);
-    if(!nested) value=value.replace(/(^|[\s(])((?:https?:\/\/|mailto:)[^\s<\u0000]+)/gi,(all,lead,href,at,whole)=>{
+    if(!nested) value=value.replace(/(^|[\s(*_~])((?:https?:\/\/|mailto:)[^\s<\u0000]+)/gi,(all,lead,href,at,whole)=>{
       const cleaned=trimBareUrl(href,whole.slice(0,at+lead.length));
       const safe=safeHref(cleaned);
       if(!safe) return all;
@@ -142,11 +158,7 @@
       return lead+'\u0000L'+(links.length-1)+'\u0000'+href.slice(cleaned.length);
     });
     value=escapeHtml(value);
-    value=value.replace(/~~([^~\n]+)~~/g,'<del>$1</del>');
-    value=value.replace(/\*\*(?!\s)([^*\n]*[^*\s])\*\*/g,'<strong>$1</strong>');
-    value=value.replace(/(^|[^A-Za-z0-9_])__(?!\s)([^_\n]*[^_\s])__(?![A-Za-z0-9_])/g,'$1<strong>$2</strong>');
-    value=value.replace(/(^|[^*])\*(?!\s)([^*\n]*[^*\s])\*(?!\*)/g,'$1<em>$2</em>');
-    value=value.replace(/(^|[^A-Za-z0-9_])_(?!\s)([^_\n]*[^_\s])_(?![A-Za-z0-9_])/g,'$1<em>$2</em>');
+    value=renderEmphasis(value);
     value=value.replace(/\u0000L(\d+)\u0000/g,(_,n)=>{
       const link=links[Number(n)];
       if(!link) return '';
@@ -169,7 +181,7 @@
   }
   function isDivider(line){
     const cells=splitRow(line);
-    return cells.length>0&&cells.every(cell=>/^:?-{3,}:?$/.test(cell));
+    return cells.length>0&&cells.every(cell=>/^:?-+:?$/.test(cell));
   }
   function isTableStart(lines,i){
     return i+1<lines.length&&lines[i].includes('|')&&isDivider(lines[i+1]);

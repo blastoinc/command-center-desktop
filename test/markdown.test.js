@@ -216,3 +216,27 @@ test('A new block ends a table',()=>{
   assert.equal(renderMarkdown(table+'> q | r'),html+'<blockquote><p>q | r</p></blockquote>');
   assert.equal(renderMarkdown(table+'- x | y'),html+'<ul><li>x | y</li></ul>');
 })
+
+test('Bold text can hold italic text and tags close in order',()=>{
+  const cases={
+    '**Important: use *only* staging.**':'<strong>Important: use <em>only</em> staging.</strong>',
+    '__a _b_ c__':'<strong>a <em>b</em> c</strong>',
+    '**use *only***':'<strong>use <em>only</em></strong>',
+    '***both***':'<em><strong>both</strong></em>',
+    '**5 * 3 = 15**':'<strong>5 * 3 = 15</strong>',
+    '__snake_case__':'<strong>snake_case</strong>',
+    '*a **b* c**':'*a <strong>b* c</strong>',
+    '~~a *b~~ c*':'<del>a *b</del> c*'
+  };
+  for(const [text,html] of Object.entries(cases)) assert.equal(renderMarkdown(text),'<p>'+html+'</p>');
+});
+
+test('Links can have a title, and a bold address is still a link',()=>{
+  const link=label=>'<a href="https://e.test/" target="_blank" rel="noopener noreferrer">'+label+'</a>';
+  assert.equal(renderMarkdown('[a](https://e.test/ "Title")'),'<p>'+link('a')+'</p>');
+  assert.equal(renderMarkdown('**https://e.test/**'),'<p><strong>'+link('https://e.test/')+'</strong></p>');
+});
+
+test('A table divider can have single dashes',()=>{
+  assert.match(renderMarkdown('|a|b|\n|-|-|\n|1|2|'),/<th>a<\/th><th>b<\/th>.*<td>1<\/td><td>2<\/td>/);
+});
