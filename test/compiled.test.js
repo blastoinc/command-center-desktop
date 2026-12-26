@@ -8,7 +8,7 @@ const verifier=import('../scripts/verify-compiled.mjs');
 const main='dist-app/main.js';
 const good=()=>({[main]:'main','dist-app/renderer/switcher.js':'switcher',
   ...Object.fromEntries(['command-center','core','vibe','pulse','bots','admin'].map(id=>['dist-app/renderer/repo-icons/'+id+'.svg','svg'])),'dist-app/preload.js':'preload','dist-app/renderer/index.html':'html',
-  'dist-app/renderer/styles.css':'css','dist-app/renderer/trust.js':'trust','dist-app/renderer/panels.js':'panels',
+  'dist-app/renderer/styles.css':'css','dist-app/renderer/panels.js':'panels',
   'dist-app/renderer/app.js':'app','dist-app/renderer/theme-head.js':'theme',
   'dist-app/renderer/brand/blasto-ui.css':'kitcss','dist-app/renderer/brand/blasto-ui.js':'kitjs',
   'docs/en.md':'help','docs/es.md':'ayuda',LICENSE:'license',
@@ -40,7 +40,7 @@ test('compiled-only check reads the ASAR and rejects anything but the bundle',as
   assert.deepEqual(check(good()),[]);
   assert.deepEqual(findArchives(dist),[file]);
   assert.equal(readAsar(file).get('docs/es.md').toString(),'ayuda');
-  for(const name of ['src/main.js','preview/rbac.js','test/a.js','spec/service.blastospec','scripts/build.mjs',
+  for(const name of ['src/main.js','locales/en.json','test/a.js','spec/service.blastospec','scripts/build.mjs',
     'dist-app/main.js.map','dist-app/main.ts','dist-app/view.tsx','dist-app/tool.py','contracts/api-v1.json'])
     assert.equal(check({...good(),[name]:'x'}).length,1,name);
   assert.match(check({...good(),[main]:'//# sourceMappingURL=main.js.map'})[0],/source map/);

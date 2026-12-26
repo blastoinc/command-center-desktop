@@ -2,51 +2,58 @@
 const path=require('node:path');
 const fs=require('node:fs');
 const {pathToFileURL}=require('node:url');
-const {ControlPlane}=require('../preview/control-plane');
 const {createApiClient}=require('./api-client');
-const {createCoreSso}=require('./core-sso');
+const {createCoreSso,coreIssuer}=require('./core-sso');
 const {validOrigin,incomingOrigin}=require('./switcher');
 const theme=require('./theme');
 const shortcut='CommandOrControl+Shift+Space';
 const page=path.join(__dirname,'renderer/index.html');
 const protocol='blasto-command-center';
-const languages={en:require('../preview/locales/en.json'),es:require('../preview/locales/es.json')};
-const roles=['owner','admin','store_manager','team_lead','operator','viewer'];
+const languages={en:require('../locales/en.json'),es:require('../locales/es.json')};
 function localeForOS(value){
   return /^es/i.test(value)?'es':'en';
 }
 function coreOriginForEnv(env){
   return env.CORE_URL||env.BLASTO_CORE_URL;
 }
+function coreDashboard(value){
+  try{return coreIssuer(value)+'/';}catch{return;}
+}
 function deepLink(value,origin,localMode){
   // Never move a launch or Core session to an origin supplied by another process.
-  const tenant=incomingOrigin(value,localMode);
-  if(tenant)return tenant===validOrigin(origin,localMode)?'home':undefined;
+  const workspace=incomingOrigin(value,localMode);
+  if(workspace)return workspace===validOrigin(origin,localMode)?'home':undefined;
   return /^blasto-command-center:\/\/(home|chief|attention|help)\/?$/.exec(value)?.[1];
 }
-function preview(){
-  const plane=new ControlPlane({manifest:{tenant_id:'preview',products:['pulse','vibe'],bots:['qa'],
-    standards:['vibe','pulse'],revision:1,package_tier:'preview',policy:'fair_use_pause',monthly_allowance:10,rpm:10,tpm:20000}});
-  plane.ingest({tenant_id:'preview',bot_id:'qa',role_category:'qa',display_name:'QA',store_ids:['4'],
-    product_scope:['vibe'],status:'needs_approval',pending_approvals:1,current_objective:'QA',last_heartbeat_at:new Date().toISOString()});
-  return plane;
-}
-function bridge({plane,switcher,request,sso,discoverSso,coreUrl,trust,clearTrust,saveAudit,notify=()=>{},defaultLocale='en'}){
-  let locale=defaultLocale,role='owner',principal;
+function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()=>{},defaultLocale='en'}){
+  let locale=defaultLocale,principal;
+  async function coreOrigin(){
+    if(sso?.active){
+      const credentials=await sso.credentials().catch(()=>null);
+      if(credentials?.origin) return credentials.origin;
+    }
+    if(coreUrl) return coreUrl;
+    if(discoverSso){
+      const status=await discoverSso(locale).catch(()=>null);
+      if(status?.coreUrl) return status.coreUrl;
+    }
+  }
   return async function handle(method,route,body={}){
     if(method==='settings'){
       const selected=route??defaultLocale;
-      if(typeof selected!=='string'||!Object.hasOwn(languages,selected)) throw Error();
-      if(body.role!==undefined){
-        if(!plane||!roles.includes(body.role)) throw Error();
-        role=body.role;
-      }
+      if(typeof selected!=='string'||!Object.hasOwn(languages,selected)||body.role!==undefined) throw Error();
       locale=selected;
-      return {locale,labels:languages[locale],roles:plane?roles:[],role,
-        help:fs.readFileSync(path.join(__dirname,'../docs',locale+'.md'),'utf8')};
+      let origin=coreUrl;
+      if(sso?.active){
+        const credentials=await sso.credentials().catch(()=>null);
+        if(credentials?.origin) origin=credentials.origin;
+      }
+      return {locale,labels:languages[locale],roles:[],
+        help:fs.readFileSync(path.join(__dirname,'../docs',locale+'.md'),'utf8'),
+        coreUrl:coreDashboard(origin)};
     }
     if(method==='sso'){
-      if(plane||!sso) return {available:false,signedIn:false};
+      if(!sso) return {available:false,signedIn:false};
       switch(route){
         case 'status':{
           const status=await discoverSso(locale);
@@ -59,23 +66,18 @@ function bridge({plane,switcher,request,sso,discoverSso,coreUrl,trust,clearTrust
       }
     }
     if(method==='trust'){
-      if(plane||!trust) return route==='discover'?{}:{ok:false,code:'unavailable'};
-      const result=await trust(route,body,locale);
-      if(route!=='export'||!result.ok) return result;
-      try{
-        const content=body.format==='csv'?result.csv:JSON.stringify(result,null,2);
-        return {ok:true,saved:await saveAudit(body.format,content)};
-      }catch{return {ok:false,code:'unavailable'};}
+      if(route!=='open'||!openExternal) return {ok:false,code:'unavailable'};
+      const dashboard=coreDashboard(await coreOrigin());
+      if(!dashboard) return {ok:false,code:'unavailable'};
+      try{await openExternal(dashboard);return {ok:true};}
+      catch{return {ok:false,code:'unavailable'};}
     }
     if(!['GET','POST','PATCH','PUT'].includes(method)||!/^\/[a-zA-Z0-9_./-]+$/.test(route)
       ||route.includes('..')||route.includes('//')||route==='/sync/stream') throw Error();
-    const result=plane?await plane.session({role,user_id:'preview',tenant_id:'preview',
-      store_ids:role==='store_manager'?['4']:[],team_ids:role==='team_lead'?['qa']:[]},{locale,surface:'desktop'})(method,route,body)
-      :await request(method,route,body,locale);
+    const result=await request(method,route,body,locale);
     if(route==='/home'){
       const key=JSON.stringify([result.me,result.modules]);
       if(principal!==undefined&&principal!==key){
-        clearTrust?.();
         if(!switcher?.state().suspended)switcher?.clear();
         void switcher?.refresh(locale);
       }
@@ -100,17 +102,15 @@ function badges(update,notify){
 function launch(e){
   const {app,BrowserWindow,ipcMain,globalShortcut,Notification,Tray,Menu,nativeImage}=e;
   if(!app.requestSingleInstanceLock()){app.quit();return;}
-  const local=!app.isPackaged&&process.env.COMMAND_CENTER_PREVIEW==='1';
   const origin=process.env.COMMAND_CENTER_URL;
   const localMode=process.env.BLASTO_LOCAL_MODE==='true';
   const routeFor=url=>deepLink(url,origin,localMode);
   const coreUrl=coreOriginForEnv(process.env);
   let sessionChanged=()=>{};
-  const sso=local?null:createCoreSso({openExternal:url=>e.shell.openExternal(url),
+  const sso=createCoreSso({openExternal:url=>e.shell.openExternal(url),
     clientId:process.env.BLASTO_CORE_CLIENT_ID||undefined,onChange:signedIn=>sessionChanged(signedIn)});
-  const api=local?null:createApiClient({origin,localMode,
-    onSwitcher:state=>win?.webContents.send('switcher',state),session:process.env.COMMAND_CENTER_SESSION,
-    coreOrigin:coreUrl,coreSession:process.env.BLASTO_CORE_SESSION,sso});
+  const api=createApiClient({origin,localMode,
+    onSwitcher:state=>win?.webContents.send('switcher',state),session:process.env.COMMAND_CENTER_SESSION,sso});
   // Keep the launch credential out of child process environments.
   delete process.env.COMMAND_CENTER_SESSION;
   delete process.env.BLASTO_CORE_SESSION;
@@ -165,15 +165,9 @@ function launch(e){
         note.on('click',()=>focus('attention'));note.show();
       }
     });
-    const saveAudit=async(format,content)=>{
-      const {canceled,filePath}=await e.dialog.showSaveDialog(win,{defaultPath:'audit.'+format});
-      if(canceled) return false;
-      await fs.promises.writeFile(filePath,content,{mode:0o600});
-      return true;
-    };
-    const handle=bridge({plane:local?preview():null,...api,sso,coreUrl,saveAudit,notify,defaultLocale});
+    const handle=bridge({...api,sso,coreUrl,openExternal:url=>e.shell.openExternal(url),notify,defaultLocale});
     sessionChanged=signedIn=>{
-      api.clearTrust();api.disconnect();
+      api.disconnect();
       if(signedIn){void api.switcher.refresh(streamLocale);focus('refresh');return;}
       notify([],{});
       win.webContents.send('navigate','refresh');
@@ -199,7 +193,7 @@ function launch(e){
           theme.applyNative(e.nativeTheme,preference);
           win.setBackgroundColor(theme.background(theme.resolve(preference,e.nativeTheme.shouldUseDarkColors)));
           let synced=false;
-          if(!local&&api?.configured){
+          if(api?.configured){
             try{
               const saved=await api.request('PUT','/profile/theme',{theme_preference:preference},streamLocale||defaultLocale);
               synced=saved?.synced===true;
@@ -208,7 +202,7 @@ function launch(e){
           return {theme_preference:preference,synced};
         }
         if(action==='sync'){
-          if(local||!api?.configured) return {theme_preference:theme.readCache(themeDir),synced:false};
+          if(!api?.configured) return {theme_preference:theme.readCache(themeDir),synced:false};
           try{
             const remote=await api.request('GET','/profile/theme',{},streamLocale||defaultLocale);
             if(theme.VALUES.includes(remote?.theme_preference)){
@@ -243,5 +237,5 @@ function launch(e){
     win.loadFile(page);
   });
 }
-module.exports={shortcut,bridge,badges,preview,deepLink,launch,localeForOS,coreOriginForEnv,theme};
+module.exports={shortcut,bridge,badges,deepLink,launch,localeForOS,coreOriginForEnv,coreDashboard,theme};
 if(require.main===module) launch(require('electron'));

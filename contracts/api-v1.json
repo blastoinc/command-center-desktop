@@ -34,35 +34,10 @@
   },
   "trust_guardrails": {
     "repository": "blastoinc/core",
-    "contract": "spec/trust-guardrails.blasto.blastospec",
-    "discovery": "GET /api/capabilities",
-    "field": "capabilities.trust_guardrails",
-    "api_version": "v1",
-    "base": "/api/trust",
-    "surface": "desktop",
-    "permission": "fleet:manage",
     "optional": true,
-    "flags": ["risk_tiers","approvals","hard_caps","audit","undo","scoped_leases","secret_redaction","kill_switch","dry_run","circuit_breakers"],
-    "routes": {
-      "approvals": ["approvals","GET /approvals"],
-      "approve": ["approvals","POST /approvals/:id/approve"],
-      "deny": ["approvals","POST /approvals/:id/deny"],
-      "caps": ["hard_caps","GET /caps"],
-      "saveCaps": ["hard_caps","PUT /caps"],
-      "usage": ["hard_caps","GET /usage"],
-      "audit": ["audit","GET /audit"],
-      "export": ["audit","GET /audit/export"],
-      "undo": ["undo","POST /audit/:id/undo"],
-      "issue": ["scoped_leases","POST /leases"],
-      "verify": ["scoped_leases","POST /leases/verify"],
-      "revoke": ["scoped_leases","POST /leases/:id/revoke"],
-      "stops": ["kill_switch","GET /kill-switch"],
-      "pause": ["kill_switch","POST /kill-switch/pause"],
-      "resume": ["kill_switch","POST /kill-switch/resume"],
-      "simulate": ["dry_run","POST /dry-run"],
-      "breakers": ["circuit_breakers","GET /breakers"],
-      "reset": ["circuit_breakers","POST /breakers/:id/reset"]
-    }
+    "screen": "Approvals and emergency stop",
+    "navigation": "Open the configured HTTPS Blasto Core dashboard in the system browser. Tokens stay in the main process.",
+    "errors": "Worker write failures may return a v1 code. The desktop app localizes that code and offers the Core link."
   },
   "routes": [
     "GET /api/health","GET /api/capabilities","GET /api/home","GET /api/entitlements","GET /api/app-switcher",

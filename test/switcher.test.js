@@ -150,7 +150,7 @@ test('revision bumps refresh immediately and principal changes invalidate the pr
 test('both locales expose all switcher labels and the six packaged icons exist',()=>{
   const keys='aria_label menu_label sheet_title current_badge search_placeholder no_results shortcut_hint loading error retry opening_web close'.split(' ');
   for(const lang of ['en','es']){
-    const labels=require('../preview/locales/'+lang+'.json');
+    const labels=require('../locales/'+lang+'.json');
     assert.deepEqual(Object.keys(labels).filter(k=>k.startsWith('switcher_')),keys.map(k=>'switcher_'+k));
     assert.ok(keys.every(k=>labels['switcher_'+k]));
   }

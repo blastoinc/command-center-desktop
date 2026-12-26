@@ -19,27 +19,52 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
     return box;
   }
   function panel(title,...nodes) {
-    trust.stopPolling();
     root.hidden=false;
     root.replaceChildren(btn('close',close),el('h2',title),...nodes);
     root.scrollTop=0;
     root.querySelector('button')?.focus();
   }
-  function close(){trust.stopPolling();root.hidden=true;root.replaceChildren();}
+  function close(){root.hidden=true;root.replaceChildren();}
   function failed(){root.hidden=false;root.prepend(el('p',t('invalid'),{role:'alert'}));}
-  const trust=createTrustPanels({root,call,t,panel,el,btn,label,details,raw,select});
+  function blocked(reply) {
+    const message=t('trust_error_'+reply.code);
+    panel(t('trust_title'),el('p',message===('trust_error_'+reply.code)?t('invalid'):message),
+      reply.mfa?el('p',t('trust_mfa')):null,btn('trust_open',()=>call('trust','open')));
+  }
+  function shown(value) {
+    if(value==null||value==='') return '';
+    if(Array.isArray(value)) return value.map(shown).filter(Boolean).join(', ');
+    if(typeof value==='object') return Object.values(value).map(shown).filter(Boolean).join(', ');
+    return String(value);
+  }
+  function reviewDetails(scope,impact={}) {
+    const nodes=[];
+    const where=scope?.type?[t(scope.type),shown(scope.ids)].filter(Boolean).join(' '):shown(scope);
+    if(where) nodes.push(el('p',t('scope')+' · '+where));
+    for(const [key,value] of Object.entries(impact)) {
+      if(key==='action'||value==null||value==='') continue;
+      const text=shown(value);
+      if(!text) continue;
+      const label=t(key);
+      nodes.push(el('p',label===key?text:label+' · '+text));
+    }
+    return nodes;
+  }
+  function trust() {
+    panel(t('trust_title'),el('p',t('trust_hint')),btn('trust_open',()=>call('trust','open')));
+  }
   async function run(path,input={},method='POST') {
     try {
       root.hidden=false;
       if(!root.querySelector('[role=status]')) root.append(el('p',t('trust_loading'),{role:'status'}));
       const reply=await call(method,path,input);
       if(reply.ok===false) {
-        trust.blocked(reply,approval_id=>run(path,{...input,approval_id},method));
+        blocked(reply);
         return;
       }
       if(reply.confirmation) {
         const {id,scope,impact}=reply.confirmation;
-        panel(t('review'),el('h3',t(impact.action)),raw(scope),raw(impact),
+        panel(t('review'),el('h3',t(impact.action)),...reviewDetails(scope,impact),
           btn('confirm',()=>run('/confirm',{id})),btn('cancel',close));
         return;
       }
@@ -78,14 +103,14 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
         const path='/bots/'+b.bot_id+'/action';
         const result=await call('POST',path,{action});
         if(result.ok===false) {
-          trust.blocked(result,approval_id=>run(path,{action,approval_id}));
+          blocked(result);
           return;
         }
         if(result.confirmation?.tier!==2) throw Error();
         checks.push(result.confirmation);
       }
       panel(t('review')+' · '+t(action));
-      for(const check of checks) root.append(el('h3',check.impact.name),raw(check.scope),raw(check.impact));
+      for(const check of checks) root.append(el('h3',check.impact.name),...reviewDetails(check.scope,check.impact));
       const confirm=btn('confirm',async()=>{
         confirm.disabled=true;
         try{
@@ -93,7 +118,7 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
             const {id}=checks[0];
             const reply=await call('POST','/confirm',{id});
             if(reply.ok===false) {
-              trust.blocked(reply,approval_id=>run('/confirm',{id,approval_id}));
+              blocked(reply);
               root.append(el('p',t('remaining')+' · '+checks.map(x=>x.impact.name).join(', ')));
               await refresh();
               return;
@@ -182,21 +207,21 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
     const severity=select(schema.severity,base.severity||'warn');
     const mode=select(schema.enforcement_mode,base.enforcement_mode||'warn');
     const allowed=me.store_ids.length?['store']:me.team_ids.length?['team']:schema.scope;
-    const scope=select(allowed,row?.scope.type);
+    const applies=select(allowed,row?.scope.type);
     const targets=el('input',null,{value:(row?.scope.ids||[...me.store_ids,...me.team_ids]).join(',')});
-    scope.disabled=targets.disabled=!!row;
+    applies.disabled=targets.disabled=!!row;
     const builder=condition(schema,rule);
     panel(t(product)+' · '+t(row?'edit':'create'));
     if(!row) for(const ex of presets.filter(e=>e.product===product))
       root.append(btn(t('preset')+' · '+ex.name,()=>editor(product,null,ex)));
     root.append(label('name',name),label('description',description),label('severity',severity),
-      label('mode',mode),label('scope',scope),label('targets',targets),
+      label('mode',mode),label('scope',applies),label('targets',targets),
       builder.box,btn('create',()=>{
         try{
           const rules_payload=builder.read();
           run('/standards'+(row?'/'+row.standard_id:''),{name:name.value,description:description.value,product,
             severity:severity.value,enforcement_mode:mode.value,rules_payload,
-            scope:{type:scope.value,ids:targets.value.split(',').map(x=>x.trim()).filter(Boolean)}},row?'PATCH':'POST');
+            scope:{type:applies.value,ids:targets.value.split(',').map(x=>x.trim()).filter(Boolean)}},row?'PATCH':'POST');
         }catch{failed();}
       }));
   }
@@ -216,10 +241,7 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
     for(const d of r.drift){
       const {target_id}=d;
       root.append(el('h3',target_id+' · '+t(d.status)),raw(d.fields));
-      if(can('standards:remediate')) {
-        if(trust.canSimulate()) root.append(btn('trust_simulate',()=>trust.simulate(r.standard_id,target_id)));
-        root.append(btn('remediate',()=>run(path+'remediate',{target_id})));
-      }
+      if(can('standards:remediate')) root.append(btn('remediate',()=>run(path+'remediate',{target_id})));
       if(can('standards:exception')){
         const reason=el('input'),expiry=el('input',null,{type:'datetime-local'});
         root.append(details('exceptions',label('reason',reason),label('expiry',expiry),

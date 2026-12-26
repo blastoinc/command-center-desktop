@@ -2,15 +2,13 @@ import assert from 'node:assert/strict';
 import {readdirSync, readFileSync} from 'node:fs';
 import {dirname, join, relative, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import rbac from '../preview/rbac.js';
-import engine from '../preview/standards-engine.js';
-import ai from '../preview/ai-gateway.js';
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const read = file => readFileSync(file, 'utf8');
 const json = file => JSON.parse(read(file));
 const banned = ['blasto' + '333', 'fore' + 'man'];
 const ignored = new Set(['.git', 'node_modules', 'build', 'dist', 'dist-app', 'out', 'coverage']);
+const jargon = /\b(tenant|scope|lease|circuit breaker|dry run|blast radius|backpressure|RBAC|RPC)\b/i;
 
 function checkPaths(file, source) {
   const paths = source.replace(/\\+/g, '/');
@@ -76,13 +74,19 @@ assert.match(read('src/renderer/brand/blasto-ui.css'), /#7C3AED/);
 assert.match(read('src/renderer/brand/blasto-ui.css'), /#FF785A/);
 assert.match(read('electron-builder.yml'), /^productName: Command Center$/m);
 assert.equal(service.ai.model_id, 'astra-6.3-ultra');
-assert.equal(service.ai.model_id, ai.MODEL);
 assert.equal(service.ai.fallback, false);
-assert.deepEqual(service.rbac.permissions.toSorted(), rbac.permissions.toSorted());
-assert.deepEqual(service.rbac.roles.toSorted(), Object.keys(rbac.roles).sort());
-for (const [key, values] of Object.entries(engine.schema)) {
-  assert.deepEqual(service.standards[key], values);
-}
+assert.deepEqual(service.rbac.roles.toSorted(), ['admin', 'operator', 'owner', 'store_manager', 'team_lead', 'viewer']);
+assert.deepEqual(service.rbac.permissions.toSorted(), [
+  'attention:act', 'attention:read', 'audit:read', 'bots:approve', 'bots:direct', 'bots:pause', 'bots:read',
+  'chief_of_staff:tier0', 'chief_of_staff:tier1', 'chief_of_staff:tier2', 'entitlements:read', 'rbac:manage',
+  'standards:author', 'standards:exception', 'standards:publish', 'standards:read', 'standards:remediate',
+  'standards:rollback'
+]);
+assert.deepEqual(service.standards.scope, ['global', 'store', 'team', 'region', 'environment', 'tenant_group']);
+assert.deepEqual(service.standards.severity, ['info', 'warn', 'error', 'critical']);
+assert.deepEqual(service.standards.enforcement_mode, ['advisory', 'warn', 'enforce']);
+assert.deepEqual(service.standards.operators, ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'not_in', 'contains', 'regex', 'exists', 'range']);
+assert.deepEqual(service.standards.groups, ['all', 'any', 'not']);
 
 assert.equal(service.api.repository, 'blastoinc/command-center');
 assert.equal(service.api.version, 'v1');
@@ -101,10 +105,9 @@ assert.deepEqual(contract.sso, service.sso);
 assert.equal(contract.sso.codeChallengeMethod, 'S256');
 assert.equal(contract.sso.surface, service.surface);
 assert.equal(contract.sso.redirectUri, 'http://127.0.0.1:{port}/auth/callback');
-for (const [flag, route] of Object.values(contract.trust_guardrails.routes)) {
-  assert(service.trust_guardrails.flags.includes(flag));
-  assert.match(route, /^(GET|PUT|POST) \/[\w:/-]+$/);
-}
+assert.equal(service.trust_guardrails.repository, 'blastoinc/core');
+assert.equal(service.trust_guardrails.optional, true);
+assert.equal(service.trust_guardrails.screen, 'Approvals and emergency stop');
 assert.equal(new Set(service.routes).size, service.routes.length);
 for (const route of service.routes) assert.match(route, /^(GET|PATCH|POST|PUT) \/api\/[\w:/-]+$/);
 for (const path of ['home', 'health', 'capabilities', 'rbac/me', 'bots', 'standards', 'audit', 'sync/stream', 'attention', 'entitlements', 'app-switcher']) {
@@ -120,10 +123,10 @@ assert.equal(i18n.placeholderParity, true);
 assert.deepEqual(i18n.locales, ['en-US', 'es-ES']);
 assert.equal(i18n.defaultLocale, 'en-US');
 assert.equal(i18n.register['es-ES'], 'usted');
-assert.deepEqual(i18n.catalogs, ['preview/locales']);
+assert.deepEqual(i18n.catalogs, ['locales']);
 
-const en = json('preview/locales/en.json');
-const es = json('preview/locales/es.json');
+const en = json('locales/en.json');
+const es = json('locales/es.json');
 const placeholders = value => [...value.matchAll(/\{+\s*([A-Za-z_]\w*)\s*[,}]|%\d*\$?[sdif]/g)]
   .map(match => match[1] || match[0]).sort();
 const keys = Object.keys(en).sort();
@@ -133,5 +136,10 @@ for (const key of keys) {
   for (const value of [en[key], es[key]]) assert(typeof value === 'string' && value.trim(), key);
   assert.deepEqual(placeholders(en[key]), placeholders(es[key]), key);
   assert(!/(?<!\p{L})(tú|tu|tus|haz|puedes|tienes|elige|revisa)(?!\p{L})/iu.test(es[key]), key);
+  assert(!jargon.test(en[key]), key + ' uses developer jargon');
+}
+for (const file of ['docs/en.md', 'docs/es.md', 'README.md']) {
+  assert(!jargon.test(read(file).replace(/CORE_URL|BLASTO_CORE_URL|COMMAND_CENTER_URL|COMMAND_CENTER_SESSION/g, '')),
+    file + ' uses developer jargon');
 }
 console.log('Validated BlastoSpec v5, API v1, product names, paths, JSON and', keys.length, 'EN/ES keys.');

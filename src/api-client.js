@@ -2,55 +2,53 @@
 
 const {createSwitcher} = require('./switcher');
 const contract = require('../contracts/api-v1.json');
-const {createTrust, coreFailure} = require('./trust');
 const {requiredHeaders, sse, sso: ssoContract} = contract;
 const secure = url => Boolean(url?.startsWith('https://'));
 const jsonRoutes = contract.routes
   .filter(route => route !== 'GET ' + sse.path)
   // Attention IDs can combine a rule and a target with a dot.
   .map(route => new RegExp('^' + route.replace(/:\w+/g, '[\\w-]+(?:\\.[\\w-]+)*') + '$'));
+const errors = ['invalid_request', 'unauthorized', 'forbidden', 'carplay_forbidden', 'invalid_lease',
+  'not_found', 'approval_required', 'approval_invalid', 'paused', 'breaker_open', 'undo_unavailable', 'cap_exceeded'];
 
 // Only the main process owns the session and the refresh stream.
 // Once the person signs in with Core, its access token replaces both launch sessions.
-function createApiClient({origin, session, coreOrigin, coreSession, sso, localMode=false, onSwitcher=()=>{}, fetchImpl = fetch}) {
-  const separateCore = Boolean(coreOrigin);
+function coreFailure(data) {
+  if (data?.ok !== false || data.api_version !== 'v1' || !errors.includes(data.code)) return null;
+  const result = {ok: false, code: data.code};
+  if (data.mfa) result.mfa = true;
+  return result;
+}
+
+function createApiClient({origin, session, sso, localMode=false, onSwitcher=()=>{}, fetchImpl = fetch}) {
   let connection = new AbortController(), ssoStatus;
 
-  if (coreOrigin === undefined && coreSession === undefined) {
-    coreOrigin = origin;
-    coreSession = session;
-  }
-  async function sharedTarget(core) {
-    const credentials = await sso.credentials();
-    return {base: core && separateCore ? credentials?.origin : origin, token: credentials?.token};
-  }
-  async function send(method, path, locale, body, core = false) {
+  async function send(method, path, locale, body) {
     const {signal} = connection;
-    const {base, token} = sso?.active ? await sharedTarget(core)
-      : core ? {base: coreOrigin, token: coreSession} : {base: origin, token: session};
-    if (!secure(base) || !token) throw Error('Worker session unavailable');
+    const credentials = sso?.active ? await sso.credentials() : null;
+    const token = sso?.active ? credentials?.token : session;
+    if (!secure(origin) || !token) throw Error('Worker session unavailable');
     const stream = path === sse.path;
     const headers = {
       Authorization: 'Bearer ' + token,
       'X-Surface': requiredHeaders['X-Surface'],
       'Accept-Language': locale
     };
-    if (core) headers['X-Blasto-Surface'] = contract.trust_guardrails.surface;
     if (stream) headers.Accept = sse.contentType;
     else headers['Content-Type'] = 'application/json';
 
-    const response = await fetchImpl(new URL(path, base), {
+    const response = await fetchImpl(new URL(path, origin), {
       method, headers, redirect: 'error', signal,
       body: method === 'GET' ? undefined : JSON.stringify(body)
     });
     signal.throwIfAborted();
-    if (!core && response.status === 402) {
+    if (response.status === 402) {
       switcher.clear(true);
       const billing = await response.json().catch(() => null);
       if (!signal.aborted && billing?.renewUrl && switcher.state().suspended) switcher.clear(true, billing.renewUrl);
       throw Error('License suspended');
     }
-    if (!core && response.status === 401 && !switcher.state().suspended) switcher.clear();
+    if (response.status === 401 && !switcher.state().suspended) switcher.clear();
     if (stream && !response.ok) throw Error('Worker request failed');
     return response;
   }
@@ -133,11 +131,10 @@ function createApiClient({origin, session, coreOrigin, coreSession, sso, localMo
     return ssoStatus ?? {available: false};
   }
 
-  const core = createTrust((method,path,locale,body) => send(method,path,locale,body,true));
   return {
     get configured() { return secure(origin) && Boolean(sso?.active ? sso.signedIn : session); },
-    switcher, request, stream, disconnect, discoverSso, ...core
+    switcher, request, stream, disconnect, discoverSso
   };
 }
 
-module.exports = {createApiClient};
+module.exports = {createApiClient, coreFailure};
