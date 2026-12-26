@@ -10,7 +10,7 @@ const compiled = [main, 'dist-app/renderer/switcher.js',
   'dist-app/renderer/markdown.js', 'dist-app/renderer/panels.js', 'dist-app/renderer/app.js',
   'dist-app/renderer/theme-head.js', 'dist-app/renderer/brand/blasto-ui.css', 'dist-app/renderer/brand/blasto-ui.js'];
 const assets = ['package.json', 'docs/en.md', 'docs/es.md'];
-const raw = /(^|\/)(src|preview|tests?|specs?|scripts)\/|\.(test|spec)\.[^/]+$|\.([cm]?tsx?|jsx|py|map)$/i;
+const raw = /(^|\/)(src|tests?|specs?|scripts)\/|\.(test|spec)\.[^/]+$|\.([cm]?tsx?|jsx|py|map)$/i;
 
 // Both readers return a map from slash-separated paths to file contents.
 export function readFolder(folder, prefix = '') {
