@@ -252,10 +252,16 @@
     return leadingIndent(lines[n])>indent;
   }
   // Reads a code block from the line after its fence. The fence's own indentation is not part of the code.
-  function readFence(lines,i,fence,maxIndent){
+  // Inside a list item, code without a closing fence ends at the first line indented no more than `itemIndent`.
+  function readFence(lines,i,fence,maxIndent,itemIndent=-1){
     const body=[];
-    while(i<lines.length&&!fenceClose(lines[i],fence.ticks,maxIndent)) body.push(stripIndent(lines[i++],fence.indent));
-    return {html:'<pre><code'+languageClass(fence.lang)+'>'+escapeHtml(body.join('\n'))+'</code></pre>',next:Math.min(i+1,lines.length)};
+    let closed=false;
+    while(i<lines.length&&!(closed=fenceClose(lines[i],fence.ticks,maxIndent))){
+      if(lines[i].trim()&&leadingIndent(lines[i])<=itemIndent) break;
+      body.push(stripIndent(lines[i++],fence.indent));
+    }
+    if(!closed&&itemIndent>=0) while(body.length&&!body[body.length-1].trim()){body.pop();i--;}
+    return {html:'<pre><code'+languageClass(fence.lang)+'>'+escapeHtml(body.join('\n'))+'</code></pre>',next:closed?i+1:i};
   }
   function renderList(lines,start){
     const first=listItem(lines[start]);
@@ -289,7 +295,7 @@
       // Code can open right after the marker.
       const opened=fenceOpen(item.text);
       if(opened){
-        const code=readFence(lines,i+1,{...opened,indent:lines[i].length-item.text.length},Infinity);
+        const code=readFence(lines,i+1,{...opened,indent:lines[i].length-item.text.length},Infinity,first.indent);
         parts.length=0;
         chunks.push(code.html);
         i=code.next;
@@ -306,7 +312,7 @@
         const fence=fenceOpen(lines[i]);
         if(fence){
           flushText();
-          const code=readFence(lines,i+1,fence,Infinity);
+          const code=readFence(lines,i+1,fence,Infinity,first.indent);
           chunks.push(code.html);
           i=code.next;
           continue;
