@@ -197,7 +197,7 @@ function placeFormat(mod, size, mask) {
   set(7, 8, 6);
   for (let i = 0; i < 6; i++) set(5 - i, 8, 5 - i);
   for (let i = 0; i < 8; i++) set(size - 1 - i, 8, 14 - i);
-  for (let i = 0; i < 7; i++) set(8, size - 7 + i, 6 - i);
+  for (let i = 0; i < 8; i++) set(8, size - 8 + i, 7 - i);
   mod[size - 8][8] = 1;
 }
 

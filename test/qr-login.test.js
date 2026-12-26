@@ -122,3 +122,17 @@ test('the signed-out screen keeps a semantic form and QR actions',()=>{
   assert.doesNotMatch(app,/autocomplete=['"]off['"]/);
   assert.match(preload,/qr:/);
 });
+
+test('both copies of the QR format bits match the standard',()=>{
+  // Published format strings for error correction M, masks 0 to 7.
+  const known=['101010000010010','101000100100101','101111001111100','101101101001011',
+    '100010111111001','100000011001110','100111110010111','100101010100000'];
+  for(const text of ['a','blasto://qr-login?v=1&core=https%3A%2F%2Fcore.example&mode=approve&challenge='+'a'.repeat(40)]){
+    const {size,modules}=require('../src/qr').encode(text);
+    const at=cells=>cells.map(([row,col])=>modules[row][col]).join('');
+    const near=at([[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]]);
+    const far=at([...Array.from({length:7},(_,i)=>[size-1-i,8]),...Array.from({length:8},(_,i)=>[8,size-8+i])]);
+    assert.ok(known.includes(near),near);
+    assert.equal(far,near);
+  }
+});
