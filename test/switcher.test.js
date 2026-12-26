@@ -157,6 +157,12 @@ test('both locales expose all switcher labels and the six packaged icons exist',
   for(const id of ['command-center','core','vibe','pulse','bots','admin'])
     assert.match(read('src/renderer/repo-icons/'+id+'.svg'),/^<svg/);
   assert.match(read('src/renderer/index.html'),/img-src 'self'/);
+  assert.match(read('electron-builder.yml'),/packaging\/icon\.icns/);
+  assert.match(read('electron-builder.yml'),/packaging\/icon\.ico/);
+  assert.match(read('electron-builder.yml'),/packaging\/icon\.png/);
+  assert.match(read('electron-builder.yml'),/packaging\/tray\.png/);
+  for(const file of ['packaging/icon.png','packaging/icon.ico','packaging/icon.icns','packaging/tray.png'])
+    assert.ok(require('node:fs').statSync(file).size>0,file);
 });
 
 test('static brand, keyboard menu, modal search, focus restoration and live collapse',()=>{

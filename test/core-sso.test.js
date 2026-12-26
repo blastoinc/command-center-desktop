@@ -57,6 +57,8 @@ test('discovery accepts only HTTPS issuers and endpoints on one origin', () => {
   assert.equal(coreIssuer(core + '/oidc/'), core + '/oidc');
   for (const value of [undefined, '', 'core.example', 'http://core.example', 'https://user:pass@core.example',
     core + '/?q=1', core + '/#x']) assert.throws(() => coreIssuer(value), {code: 'invalid_core'});
+  assert.equal(coreIssuer('http://127.0.0.1:8443'), 'http://127.0.0.1:8443');
+  assert.equal(coreIssuer('http://localhost'), 'http://localhost');
   assert.equal(validateDiscovery(metadata, core), metadata);
   for (const change of [
     {issuer: 'http://core.example'}, {issuer: 'https://other.example'}, {token_endpoint: undefined},

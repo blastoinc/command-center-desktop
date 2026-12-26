@@ -55,7 +55,23 @@
     "clientId": "command-center-desktop",
     "scope": "openid profile email",
     "surface": "desktop",
-    "redirectUri": "http://127.0.0.1:{port}/auth/callback"
+    "redirectUri": "http://127.0.0.1:{port}/auth/callback",
+    "loginScreen": "Signed-out card asks for one self-hosted Blasto URL, remembers the last value, and starts Sign in with Blasto Core. Secondary Core URL stays under More options. Retry appears only after a connection or sign-in error.",
+    "selfHosted": "Never default or fall back to a hosted Blasto URL. Bare hostnames become HTTPS. HTTP is allowed only for localhost and 127.0.0.1."
+  },
+  "sharedAccounts": {
+    "schemaVersion": 1,
+    "file": "shared-accounts.json",
+    "key": "shared-accounts.key",
+    "override": "BLASTO_SHARED_ACCOUNTS_PATH",
+    "macos": "~/Library/Application Support/Blasto/shared-accounts.json",
+    "windows": "%APPDATA%\\Blasto\\shared-accounts.json",
+    "linux": "${XDG_CONFIG_HOME:-~/.config}/Blasto/shared-accounts.json",
+    "directoryMode": "0700",
+    "fileMode": "0600",
+    "encryption": "AES-256-GCM enc:v1:<iv_b64>:<tag_b64>:<ciphertext_b64>",
+    "restore": "On launch, window focus, and shared file changes, restore activeAccountId or the most recently used account.",
+    "switcher": "Top-right avatar menu switches accounts, adds another account, signs out, and signs out of all accounts when two or more are saved."
   },
   "trust_guardrails": {
     "repository": "blastoinc/core",
@@ -103,5 +119,5 @@
     "fallback": "Without Core, or when Core does not confirm, synced is false and the device cache keeps the choice.",
     "kit": {"source":"blastoinc/branding/ui","version":"2.0.0","path":"src/renderer/brand"}
   },
-  "capabilities":["cross-app-switcher","calm-home","attention","sse","desk-handoff","adaptive-entitlements","audit","undo","help-assistant","core-sso","trust_guardrails","theme"]
+  "capabilities":["cross-app-switcher","calm-home","attention","sse","desk-handoff","adaptive-entitlements","audit","undo","help-assistant","core-sso","trust_guardrails","theme","shared-accounts"]
 }

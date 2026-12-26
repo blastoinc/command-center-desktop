@@ -1,11 +1,12 @@
 'use strict';
 const $=s=>document.querySelector(s);
-const {request,sso,onNavigate,theme}=window.center;
-let locale=localStorage.getItem('locale'),settings,home,sequence=0,themeReady=false;
+const {request,sso,onNavigate,theme,accounts}=window.center;
+let locale=localStorage.getItem('locale'),settings,home,sequence=0,themeReady=false,loginError='',addingAccount=false;
 const t=key=>settings?.labels[key]??key;
 const kit=()=>window.BlastoUI;
 const renderApps=createAppSwitcher($('#switcher'),t,window.center);
 window.center.onSwitcher(state=>{if(settings)renderApps(state);});
+window.center.onAccounts?.(()=>{if(settings)void refresh();});
 const panels=createPanels($('aside'),request,refresh,()=>home,t);
 function node(tag,text,onclick){
   return Object.assign(document.createElement(tag),{textContent:text,onclick});
@@ -55,48 +56,187 @@ async function syncTheme(){
     kit()?.setPreference(remote.theme_preference,{notify:false});
   }
 }
-function signIn(coreUrl){
-  const url=Object.assign(node('input'),{type:'url',placeholder:'https://',
-    value:coreUrl||localStorage.getItem('coreUrl')||''});
-  const field=node('label',t('sso_coreUrl')),message=node('p');
-  message.setAttribute('role','status');
+function hostOf(value){
+  try{return new URL(value).host;}catch{return value||'';}
+}
+function initials(account){
+  const source=(account?.displayName||account?.email||'?').trim();
+  const parts=source.split(/[\s@._-]+/).filter(Boolean);
+  return ((parts[0]?.[0]||'?')+(parts[1]?.[0]||'')).toUpperCase();
+}
+function avatarNode(account){
+  if(account?.avatarUrl){
+    const img=document.createElement('img');
+    img.src=account.avatarUrl;
+    img.alt='';
+    img.referrerPolicy='no-referrer';
+    return img;
+  }
+  return node('span',initials(account));
+}
+function closeAccountMenu(){
+  const menu=$('#account-menu'),button=$('#account-button');
+  if(!menu||!button)return;
+  menu.hidden=true;
+  button.setAttribute('aria-expanded','false');
+}
+async function renderAccountSwitcher(){
+  const root=$('#account'),button=$('#account-button'),menu=$('#account-menu');
+  const state=await accounts?.('status').catch(()=>({accounts:[]}))||{accounts:[]};
+  const signedIn=Boolean(home)||state.accounts.length>0&&!addingAccount;
+  const active=state.accounts.find(account=>account.id===state.activeAccountId)||state.accounts[0];
+  root.hidden=!signedIn||!active;
+  if(root.hidden){closeAccountMenu();return state;}
+  button.replaceChildren(avatarNode(active));
+  button.title=active.displayName||active.email||t('sso_accounts');
+  button.setAttribute('aria-label',t('sso_accounts'));
+  button.onclick=event=>{
+    event.stopPropagation();
+    const open=menu.hidden;
+    menu.hidden=!open;
+    button.setAttribute('aria-expanded',String(open));
+    if(open)fillAccountMenu(state,active);
+  };
+  if(!menu.hidden)fillAccountMenu(state,active);
+  return state;
+}
+function fillAccountMenu(state,active){
+  const menu=$('#account-menu');
+  const header=node('div');
+  header.className='account-current';
+  header.append(avatarNode(active),node('strong',active.displayName||active.email||t('sso_accounts')),
+    node('small',active.email||''),node('small',hostOf(active.baseUrl)));
+  menu.replaceChildren(header);
+  for(const account of state.accounts){
+    if(account.id===active.id)continue;
+    const row=node('button','');
+    row.className='account-row';
+    row.setAttribute('role','menuitem');
+    row.append(avatarNode(account),node('span',account.displayName||account.email),node('small',hostOf(account.baseUrl)));
+    row.onclick=async()=>{
+      closeAccountMenu();
+      await accounts('switch',account.id);
+      addingAccount=false;
+      await refresh();
+    };
+    menu.append(row);
+  }
+  const add=node('button',t('sso_addAccount'),async()=>{
+    closeAccountMenu();
+    addingAccount=true;
+    home=null;
+    loginError='';
+    await renderLogin();
+  });
+  add.className='account-row';
+  add.setAttribute('role','menuitem');
+  const out=node('button',t('sso_signOutAccount'),async()=>{
+    closeAccountMenu();
+    await accounts('signOut');
+    addingAccount=false;
+    await refresh();
+  });
+  out.className='account-row';
+  out.setAttribute('role','menuitem');
+  menu.append(add,out);
+  if(state.accounts.length>1){
+    const all=node('button',t('sso_signOutAll'),async()=>{
+      closeAccountMenu();
+      await accounts('signOutAll');
+      addingAccount=false;
+      await refresh();
+    });
+    all.className='account-row';
+    all.setAttribute('role','menuitem');
+    menu.append(all);
+  }
+}
+async function startSignIn(baseUrl,coreUrl,message,button){
+  const task=async()=>{
+    if(!baseUrl){
+      loginError=t('sso_error_invalid_url');
+      message.setAttribute('role','alert');
+      message.textContent=loginError;
+      throw Error(loginError);
+    }
+    message.setAttribute('role','status');
+    message.textContent=t('sso_waiting');
+    const result=await sso('signIn',coreUrl,baseUrl).catch(()=>({code:'failed'}));
+    if(!result.ok){
+      loginError=t('sso_error_'+(result.code||'failed'));
+      message.setAttribute('role','alert');
+      message.textContent=loginError;
+      const card=message.parentElement;
+      if(card&&!card.querySelector('[data-retry]')){
+        const again=node('button',t('retry'),()=>{loginError='';refresh();});
+        again.className='btn btn-secondary';
+        again.setAttribute('data-retry','');
+        card.append(again);
+      }
+      throw Error(loginError);
+    }
+    try{localStorage.setItem('blastoUrl',baseUrl);}catch{}
+    addingAccount=false;
+    loginError='';
+    panels.close();
+    await configure();
+    await syncTheme();
+  };
+  if(kit()?.runAction)await kit().runAction(button,task,{pendingLabel:t('sso_waiting'),successLabel:t('sso_signIn')});
+  else{
+    button.disabled=true;
+    try{await task();}catch{}
+    button.disabled=false;
+  }
+}
+async function renderLogin(retry){
+  const queue=$('#queue');
+  const card=node('section');
+  card.className='signin';
+  const logo=document.createElement('img');
+  logo.src='repo-icons/command-center.svg';
+  logo.alt='';
+  logo.className='signin-logo';
+  const saved=(()=>{try{return localStorage.getItem('blastoUrl')||'';}catch{return '';}})();
+  const state=await sso('status').catch(()=>({}));
+  const url=Object.assign(node('input'),{type:'text',placeholder:'https://',
+    value:saved||state.baseUrl||'',autocomplete:'url',spellcheck:false});
+  url.setAttribute('aria-label',t('sso_blastoUrl'));
+  const field=node('label',t('sso_blastoUrl'));
   field.append(url);
+  const message=node('p',loginError);
+  message.setAttribute('role',loginError?'alert':'status');
   const start=node('button',t('sso_signIn'));
   start.className='btn btn-primary';
-  start.onclick=async()=>{
-    const run=kit()?.runAction;
-    const task=async()=>{
-      message.textContent=t('sso_waiting');
-      const result=await sso('signIn',url.value.trim()).catch(()=>({code:'failed'}));
-      if(!result.ok){
-        message.setAttribute('role','alert');
-        message.textContent=t('sso_error_'+result.code);
-        throw Error(t('sso_error_'+result.code));
-      }
-      localStorage.setItem('coreUrl',url.value.trim());
-      panels.close();
-      await configure();
-      await syncTheme();
-    };
-    if(run)await run(start,task,{pendingLabel:t('sso_waiting'),successLabel:t('sso_signIn')});
-    else{
-      start.disabled=true;message.textContent=t('sso_waiting');
-      try{await task();}catch{}
-      start.disabled=false;
-    }
+  start.onclick=()=>{
+    try{localStorage.setItem('blastoUrl',url.value.trim());}catch{}
+    startSignIn(url.value.trim(),core.value.trim(),message,start);
   };
-  panels.panel(t('sso_signIn'),field,start,node('button',t('cancel'),()=>{sso('cancel');panels.close();}),message);
-}
-async function signOut(){
-  const result=await sso('signOut').catch(()=>({code:'sign_out'}));
-  await refresh();
-  if(!result.ok)panels.panel(t('sso_signOut'),node('p',t('sso_error_'+result.code)));
+  const more=node('details');
+  more.className='signin-more';
+  const summary=node('summary',t('sso_more'));
+  const core=Object.assign(node('input'),{type:'text',placeholder:'https://',
+    value:state.coreUrl||'',autocomplete:'url',spellcheck:false});
+  const coreField=node('label',t('sso_coreUrl'));
+  coreField.append(core);
+  more.append(summary,coreField);
+  card.append(logo,node('h2','Command Center'),field,start,more,message);
+  if(retry||loginError){
+    const again=node('button',t('retry'),()=>{loginError='';refresh();});
+    again.className='btn btn-secondary';
+    card.append(again);
+  }
+  if(addingAccount){
+    const cancel=node('button',t('cancel'),()=>{addingAccount=false;refresh();});
+    cancel.className='btn btn-secondary';
+    card.append(cancel);
+  }
+  queue.replaceChildren(card);
+  url.focus();
 }
 async function account(){
-  const state=await sso('status').catch(()=>({})),button=$('#account');
-  button.hidden=!state.available&&!state.signedIn;
-  button.textContent=t(state.signedIn?'sso_signOut':'sso_signIn');
-  button.onclick=state.signedIn?signOut:()=>signIn(state.coreUrl);
+  const state=await sso('status').catch(()=>({}));
+  await renderAccountSwitcher();
   return state;
 }
 async function configure(){
@@ -121,27 +261,25 @@ async function refresh(){
   let h;
   try{h=await request('GET','/home');}catch{
     if(id!==sequence)return;
-    // Keep the sign-in panel open while there is no session.
     if(home)panels.close();
     home=null;$('#identity').textContent='';
     const state=await account();
     $('nav').replaceChildren();$('#notice').replaceChildren();
     $('form').hidden=true;
+    if(addingAccount||!state?.signedIn){
+      const saved=await accounts?.('status').catch(()=>({accounts:[]}));
+      await renderLogin(Boolean(loginError)||(!addingAccount&&saved?.accounts?.length>0));
+      return;
+    }
+    loginError=t('invalid');
     const retry=node('button',t('retry'),refresh);
     retry.className='btn btn-secondary';
-    const queue=$('#queue');
-    queue.replaceChildren();
-    if(state?.available){
-      const card=node('section');
-      card.className='signin';
-      const start=node('button',t('sso_signIn'),()=>signIn(state.coreUrl));
-      start.className='btn btn-primary';
-      card.append(node('h2',t('sso_signIn')),start,retry);
-      queue.append(card);
-    }else queue.append(retry);
+    $('#queue').replaceChildren(node('p',loginError),retry);
     return;
   }
   if(id!==sequence)return;
+  addingAccount=false;
+  loginError='';
   if(JSON.stringify([home?.me,home?.modules])!==JSON.stringify([h.me,h.modules]))panels.close();
   const signedIn=!home;
   home=h;
@@ -183,8 +321,11 @@ $('#help').onclick=help;
 $('#settings').onclick=settingsPanel;
 $('#history').onclick=panels.history;
 $('#voice').onclick=()=>panels.voice(locale);
+document.addEventListener('click',event=>{
+  if(!$('#account')?.contains(event.target))closeAccountMenu();
+});
 document.onkeydown=e=>{
-  if(e.key==='Escape')panels.close();
+  if(e.key==='Escape'){panels.close();closeAccountMenu();}
   if(e.altKey&&e.code==='KeyA'){
     const item=home?.attention.find(i=>i.reason==='needs_approval');
     if(item)panels.item(item);

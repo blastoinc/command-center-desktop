@@ -30,7 +30,9 @@
     "clientId": "command-center-desktop",
     "scope": "openid profile email",
     "surface": "desktop",
-    "redirectUri": "http://127.0.0.1:{port}/auth/callback"
+    "redirectUri": "http://127.0.0.1:{port}/auth/callback",
+    "loginScreen": "Signed-out card asks for one self-hosted Blasto URL, remembers the last value, and starts Sign in with Blasto Core. Secondary Core URL stays under More options. Retry appears only after a connection or sign-in error.",
+    "selfHosted": "Never default or fall back to a hosted Blasto URL. Bare hostnames become HTTPS. HTTP is allowed only for localhost and 127.0.0.1."
   },
   "trust_guardrails": {
     "repository": "blastoinc/core",

@@ -5,6 +5,7 @@ const {pathToFileURL}=require('node:url');
 const {createApiClient}=require('./api-client');
 const {createCoreSso,coreIssuer}=require('./core-sso');
 const {validOrigin,incomingOrigin}=require('./switcher');
+const {createSharedAccounts,normalizeBlastoUrl,allowedOrigin}=require('./shared-accounts');
 const theme=require('./theme');
 const shortcut='CommandOrControl+Shift+Space';
 const page=path.join(__dirname,'renderer/index.html');
@@ -25,7 +26,11 @@ function deepLink(value,origin,localMode){
   if(workspace)return workspace===validOrigin(origin,localMode)?'home':undefined;
   return /^blasto-command-center:\/\/(home|chief|attention|help)\/?$/.exec(value)?.[1];
 }
-function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()=>{},defaultLocale='en'}){
+function iconPath(name,packaged,resourcesPath){
+  return packaged?path.join(resourcesPath,name):path.join(__dirname,'../packaging',name);
+}
+function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()=>{},defaultLocale='en',
+  accounts,connect,accountState}){
   let locale=defaultLocale,principal;
   async function coreOrigin(){
     if(sso?.active){
@@ -56,12 +61,34 @@ function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()
       if(!sso) return {available:false,signedIn:false};
       switch(route){
         case 'status':{
-          const status=await discoverSso(locale);
-          return {available:status.available,signedIn:sso.signedIn,coreUrl:status.coreUrl||coreUrl};
+          const status=discoverSso?await discoverSso(locale):{available:true};
+          const result={available:Boolean(status.available||connect),signedIn:sso.signedIn,coreUrl:status.coreUrl||coreUrl};
+          if(accountState) result.baseUrl=accountState().baseUrl;
+          return result;
         }
-        case 'signIn': return sso.signIn(body.coreUrl,languages[locale].sso_return);
+        case 'signIn':{
+          const baseUrl=normalizeBlastoUrl(body.baseUrl);
+          if(connect&&baseUrl){
+            const ready=await connect(baseUrl,body.coreUrl);
+            if(!ready.ok) return ready;
+            return sso.signIn(ready.coreUrl,languages[locale].sso_return);
+          }
+          return sso.signIn(body.coreUrl,languages[locale].sso_return);
+        }
         case 'signOut': return sso.signOut();
         case 'cancel': sso.cancel();return {ok:true};
+        default: throw Error();
+      }
+    }
+    if(method==='accounts'){
+      if(!accounts) return {schemaVersion:1,activeAccountId:null,accounts:[]};
+      switch(route){
+        case 'status': return accounts.snapshot();
+        case 'switch': return accountState.switchTo(body.id);
+        case 'add': return {ok:true,adding:true};
+        case 'signOut': return accountState.signOutCurrent();
+        case 'signOutAll': return accountState.signOutAll();
+        case 'restore': return accountState.restore();
         default: throw Error();
       }
     }
@@ -102,38 +129,124 @@ function badges(update,notify){
 function launch(e){
   const {app,BrowserWindow,ipcMain,globalShortcut,Notification,Tray,Menu,nativeImage}=e;
   if(!app.requestSingleInstanceLock()){app.quit();return;}
-  const origin=process.env.COMMAND_CENTER_URL;
-  const localMode=process.env.BLASTO_LOCAL_MODE==='true';
+  let origin=allowedOrigin(process.env.COMMAND_CENTER_URL)||process.env.COMMAND_CENTER_URL;
+  const localMode=process.env.BLASTO_LOCAL_MODE==='true'||Boolean(origin&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin));
   const routeFor=url=>deepLink(url,origin,localMode);
   const coreUrl=coreOriginForEnv(process.env);
   let sessionChanged=()=>{};
+  const accounts=createSharedAccounts();
+  let currentBaseUrl=origin,currentAccountId=null,applying=false;
   const sso=createCoreSso({openExternal:url=>e.shell.openExternal(url),
-    clientId:process.env.BLASTO_CORE_CLIENT_ID||undefined,onChange:signedIn=>sessionChanged(signedIn)});
+    clientId:process.env.BLASTO_CORE_CLIENT_ID||undefined,
+    onChange:signedIn=>sessionChanged(signedIn),
+    onSession:snapshot=>{
+      if(applying||!snapshot||!currentBaseUrl) return;
+      try{
+        const saved=accounts.upsert({
+          baseUrl:currentBaseUrl,coreUrl:snapshot.coreUrl,email:snapshot.email,subject:snapshot.subject,
+          displayName:snapshot.displayName,avatarUrl:snapshot.avatarUrl,tokens:snapshot.tokens
+        });
+        currentAccountId=saved.id;
+      }catch{/* Keep the in-memory session if the shared store cannot be written. */}
+    }});
   const api=createApiClient({origin,localMode,
     onSwitcher:state=>win?.webContents.send('switcher',state),session:process.env.COMMAND_CENTER_SESSION,sso});
   // Keep the launch credential out of child process environments.
   delete process.env.COMMAND_CENTER_SESSION;
   delete process.env.BLASTO_CORE_SESSION;
-  let win,tray,quitting=false,pending;
+  let win,tray,quitting=false,pending,stopWatch;
   const focus=route=>{
     if(!win||win.webContents.isLoading()){pending=route;return;}
     if(win.isMinimized())win.restore();
     win.show();win.focus();win.webContents.send('navigate',route);
   };
+  async function connect(baseUrl,coreOverride){
+    const next=allowedOrigin(baseUrl);
+    if(!next) return {ok:false,code:'invalid_core'};
+    currentBaseUrl=next;
+    origin=next;
+    api.setOrigin(next);
+    api.disconnect();
+    const status=await api.discoverSso('en').catch(()=>({available:false}));
+    const issuer=normalizeBlastoUrl(coreOverride)||status.coreUrl||coreUrl;
+    if(!issuer) return {ok:false,code:'invalid_core'};
+    return {ok:true,coreUrl:issuer,available:status.available};
+  }
+  async function applyAccount(account){
+    if(!account) return {ok:false,code:'failed'};
+    applying=true;
+    try{
+      currentBaseUrl=allowedOrigin(account.baseUrl)||account.baseUrl;
+      origin=currentBaseUrl;
+      api.setOrigin(currentBaseUrl);
+      api.disconnect();
+      let subject;
+      try{
+        if(account.tokens.idToken) subject=JSON.parse(Buffer.from(account.tokens.idToken.split('.')[1],'base64url')).sub;
+      }catch{/* Fall back to the stored identity when the ID token is absent. */}
+      const identity=account.id.split('|').slice(1).join('|');
+      const restored=await sso.restore({
+        coreUrl:account.coreUrl,email:account.email,displayName:account.displayName,avatarUrl:account.avatarUrl,
+        subject:subject||(!account.email||identity!==account.email?identity:undefined),tokens:account.tokens
+      });
+      if(!restored.ok) return restored;
+      currentAccountId=account.id;
+      accounts.setActive(account.id);
+      return {ok:true};
+    }finally{applying=false;}
+  }
+  const accountState=Object.assign(()=>({baseUrl:currentBaseUrl,coreUrl:sso.snapshot()?.coreUrl||coreUrl,id:currentAccountId}),{
+    async restore(){
+      const account=accounts.active();
+      if(!account){
+        if(currentAccountId){
+          currentAccountId=null;
+          sso.clearLocal();
+          api.disconnect();
+          return {ok:false,signedOut:true};
+        }
+        return {ok:false};
+      }
+      const current=sso.snapshot();
+      if(currentAccountId===account.id&&current?.tokens?.accessToken===account.tokens.accessToken&&api.origin===allowedOrigin(account.baseUrl))
+        return {ok:true,unchanged:true};
+      return applyAccount(account);
+    },
+    async switchTo(id){
+      const account=accounts.setActive(id);
+      if(!account) return {ok:false,code:'failed'};
+      return applyAccount(account);
+    },
+    async signOutCurrent(){
+      const id=currentAccountId||accounts.snapshot().activeAccountId;
+      if(id) accounts.remove(id);
+      const next=accounts.active();
+      if(next) return applyAccount(next);
+      const result=await sso.signOut();
+      currentAccountId=null;
+      return result;
+    },
+    async signOutAll(){
+      accounts.clear();
+      currentAccountId=null;
+      return sso.signOut();
+    }
+  });
   app.setAsDefaultProtocolClient(protocol);
   app.on('open-url',(event,url)=>{event.preventDefault();const route=routeFor(url);if(route)focus(route);});
   app.on('second-instance',(_,args)=>{
     const route=args.map(routeFor).find(Boolean);
     if(route||!args.some(a=>a.startsWith(protocol+':')))focus(route||'home');
   });
-  app.on('before-quit',()=>{quitting=true;globalShortcut.unregisterAll();});
-  app.whenReady().then(()=>{
+  app.on('before-quit',()=>{quitting=true;stopWatch?.();globalShortcut.unregisterAll();});
+  app.whenReady().then(async()=>{
     const defaultLocale=localeForOS(app.getLocale());
     const themeDir=app.getPath('userData');
     const cachedTheme=theme.readCache(themeDir);
     theme.applyNative(e.nativeTheme,cachedTheme);
     ipcMain.on('theme-cache',event=>{event.returnValue=theme.readCache(themeDir);});
-    win=new BrowserWindow({width:1080,height:820,title:'Command Center',
+    const windowIcon=nativeImage.createFromPath(iconPath('icon.png',app.isPackaged,process.resourcesPath));
+    win=new BrowserWindow({width:1080,height:820,title:'Command Center',icon:windowIcon,
       backgroundColor:theme.background(theme.resolve(cachedTheme,e.nativeTheme.shouldUseDarkColors)),
       webPreferences:{
       preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
@@ -141,14 +254,17 @@ function launch(e){
     win.webContents.on('will-navigate',event=>event.preventDefault());
     win.on('close',event=>{if(!quitting){event.preventDefault();win.hide();}});
     win.webContents.once('did-finish-load',()=>focus(pending||process.argv.map(routeFor).find(Boolean)||'home'));
+    const trayFile=iconPath('tray.png',app.isPackaged,process.resourcesPath);
+    const trayBase=nativeImage.createFromPath(trayFile);
     const icon=count=>{
+      if(!trayBase.isEmpty()&&!count) return trayBase;
       const bitmap=Buffer.alloc(16*16*4);
       for(let i=0;i<256;i++){
         const x=i%16,y=i>>4;
         if((x-7)**2+(y-8)**2<48) bitmap.writeUInt32LE(0xffec4899,i*4);
         if(count&&(x-12)**2+(y-3)**2<14) bitmap.writeUInt32LE(0xffea580c,i*4);
       }
-      return nativeImage.createFromBitmap(bitmap,{width:16,height:16});
+      return trayBase.isEmpty()?nativeImage.createFromBitmap(bitmap,{width:16,height:16}):trayBase;
     };
     tray=new Tray(icon(0));
     tray.on('click',()=>focus('home'));
@@ -165,7 +281,8 @@ function launch(e){
         note.on('click',()=>focus('attention'));note.show();
       }
     });
-    const handle=bridge({...api,sso,coreUrl,openExternal:url=>e.shell.openExternal(url),notify,defaultLocale});
+    const handle=bridge({...api,sso,coreUrl,openExternal:url=>e.shell.openExternal(url),notify,defaultLocale,
+      accounts,connect,accountState});
     sessionChanged=signedIn=>{
       api.disconnect();
       if(signedIn){void api.switcher.refresh(streamLocale);focus('refresh');return;}
@@ -173,7 +290,17 @@ function launch(e){
       win.webContents.send('navigate','refresh');
     };
     let streamLocale;
-    win.on('focus',()=>{if(api?.configured&&streamLocale)void api.switcher.refresh(streamLocale,true);});
+    const syncAccounts=async()=>{
+      const result=await accountState.restore().catch(()=>({ok:false}));
+      if(result?.signedOut||(result?.ok&&!result.unchanged)) focus('refresh');
+      else win.webContents.send('accounts');
+    };
+    win.on('focus',()=>{
+      if(api?.configured&&streamLocale)void api.switcher.refresh(streamLocale,true);
+      void syncAccounts();
+    });
+    stopWatch=accounts.watch(()=>{void syncAccounts();});
+    await accountState.restore().catch(()=>{});
     const stream=async()=>{
       if(api.configured)try{
         await api.stream(streamLocale,()=>{
@@ -237,5 +364,5 @@ function launch(e){
     win.loadFile(page);
   });
 }
-module.exports={shortcut,bridge,badges,deepLink,launch,localeForOS,coreOriginForEnv,coreDashboard,theme};
+module.exports={shortcut,bridge,badges,deepLink,launch,localeForOS,coreOriginForEnv,coreDashboard,theme,iconPath};
 if(require.main===module) launch(require('electron'));

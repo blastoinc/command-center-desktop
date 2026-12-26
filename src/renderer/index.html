@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en" data-module="command-center"><head><meta charset="utf-8">
 <script src="theme-head.js"></script>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'">
 <title>Command Center</title>
 <link rel="stylesheet" href="brand/blasto-ui.css">
 <link rel="stylesheet" href="styles.css">
@@ -10,7 +10,10 @@
 </head><body>
 <header class="blasto-topbar"><div id="switcher"><div class="app-brand"><img src="repo-icons/command-center.svg" alt="">Command Center</div></div>
 <span class="module-pill">Command Center</span><small id="identity" class="topbar-title"></small>
-<button hidden id="account" class="btn btn-secondary"></button>
+<div id="account" class="account-switcher" hidden>
+  <button type="button" id="account-button" class="account-avatar" aria-haspopup="menu" aria-expanded="false"></button>
+  <div id="account-menu" class="account-menu" hidden role="menu"></div>
+</div>
 <button id="settings" class="btn btn-secondary"></button>
 <button id="language" class="btn btn-ghost"></button>
 <button id="help" class="btn btn-ghost"></button></header>
