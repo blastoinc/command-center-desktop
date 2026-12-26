@@ -10,8 +10,11 @@ const panels=createPanels($('aside'),request,refresh,()=>home,t);
 function node(tag,text,onclick){
   return Object.assign(document.createElement(tag),{textContent:text,onclick});
 }
+function markdown(text){
+  return typeof markdownView==='function'?markdownView(text):node('p',text);
+}
 function help(){
-  panels.panel(t('help'),node('pre',settings.help),node('button',t('chief'),()=>$('#prompt').focus()));
+  panels.panel(t('help'),markdown(settings.help),node('button',t('chief'),()=>$('#prompt').focus()));
 }
 function applyTheme(preference){
   const pref=preference==='light'||preference==='dark'?preference:'system';

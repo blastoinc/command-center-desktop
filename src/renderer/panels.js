@@ -10,6 +10,7 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
   }
   const btn=(key,action)=>el('button',t(key),{type:'button',className:'btn btn-secondary',onclick:action});
   const raw=data=>el('pre',JSON.stringify(data,null,2));
+  const markdown=text=>typeof markdownView==='function'?markdownView(text):el('p',text);
   const label=(key,field)=>{
     const l=el('label',t(key));l.append(field);return l;
   };
@@ -69,7 +70,8 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
         return;
       }
       await refresh();
-      panel(reply.text||t('saved'));
+      if(reply.text) panel(path==='/chief-of-staff/turn'?t('chief'):t('saved'),markdown(reply.text));
+      else panel(t('saved'));
       if(reply.undo) root.append(btn('undo',()=>run('/undo',{id:reply.undo})));
       if(reply.retry) root.append(btn('retry',()=>run(path,input,method)));
     } catch {failed();}
@@ -270,7 +272,7 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
     if(i.rank===0) root.append(btn('dismiss',()=>run('/handoff/dismiss',{id:i.id})));
   }
   function history(){
-    panel(t('history'),...getHome().history.flatMap(x=>[el('strong',x.prompt),el('p',x.text),...(x.undo?[btn('undo',()=>run('/undo',{id:x.undo}))]:[])]));
+    panel(t('history'),...getHome().history.flatMap(x=>[el('strong',x.prompt),markdown(x.text),...(x.undo?[btn('undo',()=>run('/undo',{id:x.undo}))]:[])]));
   }
   function voice(locale) {
     const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;

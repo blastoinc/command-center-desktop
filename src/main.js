@@ -19,6 +19,13 @@ function coreOriginForEnv(env){
 function coreDashboard(value){
   try{return coreIssuer(value)+'/';}catch{return;}
 }
+function safeExternalUrl(value){
+  try{
+    const url=new URL(value);
+    if(url.protocol==='mailto:') return url.href;
+    if((url.protocol==='http:'||url.protocol==='https:')&&!url.username&&!url.password) return url.href;
+  }catch{}
+}
 function deepLink(value,origin,localMode){
   // Never move a launch or Core session to an origin supplied by another process.
   const workspace=incomingOrigin(value,localMode);
@@ -137,8 +144,16 @@ function launch(e){
       backgroundColor:theme.background(theme.resolve(cachedTheme,e.nativeTheme.shouldUseDarkColors)),
       webPreferences:{
       preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
-    win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-    win.webContents.on('will-navigate',event=>event.preventDefault());
+    win.webContents.setWindowOpenHandler(({url})=>{
+      const safe=safeExternalUrl(url);
+      if(safe) void e.shell.openExternal(safe);
+      return {action:'deny'};
+    });
+    win.webContents.on('will-navigate',(event,url)=>{
+      event.preventDefault();
+      const safe=safeExternalUrl(url);
+      if(safe) void e.shell.openExternal(safe);
+    });
     win.on('close',event=>{if(!quitting){event.preventDefault();win.hide();}});
     win.webContents.once('did-finish-load',()=>focus(pending||process.argv.map(routeFor).find(Boolean)||'home'));
     const icon=count=>{
@@ -237,5 +252,5 @@ function launch(e){
     win.loadFile(page);
   });
 }
-module.exports={shortcut,bridge,badges,deepLink,launch,localeForOS,coreOriginForEnv,coreDashboard,theme};
+module.exports={shortcut,bridge,badges,deepLink,launch,localeForOS,coreOriginForEnv,coreDashboard,safeExternalUrl,theme};
 if(require.main===module) launch(require('electron'));

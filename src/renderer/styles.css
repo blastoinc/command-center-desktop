@@ -57,6 +57,25 @@ aside h2{min-height:45px}
 details{margin:16px 0;padding:0 12px;background:var(--blasto-surface-alt);border:1px solid var(--blasto-line);border-radius:var(--blasto-radius-md)}
 details[open]{padding-bottom:12px}
 pre{white-space:pre-wrap;font:var(--blasto-text-xs)/1.5 var(--blasto-font-mono);background:var(--blasto-bg-sunken);padding:12px;border-radius:var(--blasto-radius-sm)}
+.markdown{display:grid;gap:10px}
+.markdown>:first-child{margin-top:0}
+.markdown h1,.markdown h2,.markdown h3,.markdown h4,.markdown h5,.markdown h6{
+  font:600 var(--blasto-text-md)/var(--blasto-leading-tight) var(--blasto-font-heading);margin:8px 0 0
+}
+.markdown h1{font-size:var(--blasto-text-section-title)}
+.markdown p,.markdown ul,.markdown ol,.markdown blockquote,.markdown pre,.markdown .table-wrap{margin:0}
+.markdown ul,.markdown ol{padding-left:1.3rem}
+.markdown li+li{margin-top:4px}
+.markdown blockquote{
+  padding:8px 12px;border-left:3px solid var(--blasto-accent);background:var(--blasto-surface-alt);
+  color:var(--blasto-muted)
+}
+.markdown code{font:var(--blasto-text-xs)/1.5 var(--blasto-font-mono);background:var(--blasto-bg-sunken);padding:1px 5px;border-radius:4px}
+.markdown pre code{padding:0;background:transparent}
+.markdown a{color:var(--blasto-accent);text-decoration:underline}
+.markdown table{width:100%;border-collapse:collapse;font-size:var(--blasto-text-sm)}
+.markdown th,.markdown td{border:1px solid var(--blasto-line);padding:6px 8px;text-align:left;vertical-align:top}
+.markdown th{background:var(--blasto-bg-sunken)}
 [role=alert]{color:var(--blasto-danger-text)}
 @media(min-width:1250px){body:has(aside:not([hidden])) main{margin-right:510px}}
 [hidden]{display:none!important}

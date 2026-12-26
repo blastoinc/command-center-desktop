@@ -1,0 +1,112 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {escapeHtml,safeHref,renderMarkdown}=require('../src/renderer/markdown');
+const {safeExternalUrl}=require('../src/main');
+const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
+
+test('Markdown renders headings, emphasis, lists, quotes, code and tables',()=>{
+  const html=renderMarkdown([
+    '# Title',
+    '',
+    'A **bold** and *italic* and ~~gone~~ word with `code`.',
+    '',
+    '- one',
+    '- two',
+    '',
+    '1. first',
+    '2. second',
+    '',
+    '> quoted **text**',
+    '',
+    '```js',
+    'const n = 1 < 2;',
+    '```',
+    '',
+    '| Name | Role |',
+    '| --- | --- |',
+    '| Ada | Owner |'
+  ].join('\n'));
+  assert.match(html,/<h1>Title<\/h1>/);
+  assert.match(html,/<strong>bold<\/strong>/);
+  assert.match(html,/<em>italic<\/em>/);
+  assert.match(html,/<del>gone<\/del>/);
+  assert.match(html,/<code>code<\/code>/);
+  assert.match(html,/<ul><li>one<\/li><li>two<\/li><\/ul>/);
+  assert.match(html,/<ol><li>first<\/li><li>second<\/li><\/ol>/);
+  assert.match(html,/<blockquote><p>quoted <strong>text<\/strong><\/p><\/blockquote>/);
+  assert.match(html,/<pre><code class="language-js">const n = 1 &lt; 2;<\/code><\/pre>/);
+  assert.match(html,/<table>.*<th>Name<\/th>.*<td>Ada<\/td>.*<\/table>/);
+});
+
+test('safe links stay clickable and unsafe schemes never become anchors',()=>{
+  const html=renderMarkdown([
+    '[Docs](https://blasto.dev/help)',
+    '[Mail](mailto:support@blasto.dev)',
+    '[Bad](javascript:alert(1))',
+    '[File](file:///etc/passwd)',
+    'See https://example.com/path.'
+  ].join('\n\n'));
+  assert.match(html,/<a href="https:\/\/blasto.dev\/help" target="_blank" rel="noopener noreferrer">Docs<\/a>/);
+  assert.match(html,/<a href="mailto:support@blasto.dev" target="_blank" rel="noopener noreferrer">Mail<\/a>/);
+  assert.match(html,/<a href="https:\/\/example.com\/path" target="_blank" rel="noopener noreferrer">https:\/\/example.com\/path<\/a>\./);
+  assert.doesNotMatch(html,/href="javascript:/i);
+  assert.doesNotMatch(html,/href="file:/i);
+  assert.match(html,/\[Bad\]\(javascript:alert\(1\)\)/);
+  assert.match(html,/\[File\]\(file:\/\/\/etc\/passwd\)/);
+  assert.equal(safeHref('https://blasto.dev'),'https://blasto.dev/');
+  assert.equal(safeHref('http://example.com'),'http://example.com/');
+  assert.equal(safeHref('mailto:support@blasto.dev'),'mailto:support@blasto.dev');
+  assert.equal(safeHref('javascript:alert(1)'),undefined);
+  assert.equal(safeHref('data:text/html,hi'),undefined);
+  assert.equal(safeExternalUrl('https://blasto.dev/help'),'https://blasto.dev/help');
+  assert.equal(safeExternalUrl('mailto:support@blasto.dev'),'mailto:support@blasto.dev');
+  assert.equal(safeExternalUrl('javascript:alert(1)'),undefined);
+  assert.equal(safeExternalUrl('file:///tmp'),undefined);
+});
+
+test('raw HTML is escaped before Markdown so scripts and handlers cannot run',()=>{
+  const html=renderMarkdown([
+    '<script>alert(1)</script>',
+    '<img src=x onerror=alert(1)>',
+    '**<b>nope</b>**',
+    '[xss](https://example.com" onclick="alert(1))',
+    '`'+'<img src=x onerror=alert(1)>'+'`',
+    '',
+    '```',
+    '<script>alert(2)</script>',
+    '```',
+    '',
+    '| Col |',
+    '| --- |',
+    '| <svg onload=alert(1)> |'
+  ].join('\n'));
+  assert.equal(escapeHtml('<b>"&\'</b>'),'&lt;b&gt;&quot;&amp;&#39;&lt;/b&gt;');
+  assert.match(html,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(html,/&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html,/<strong>&lt;b&gt;nope&lt;\/b&gt;<\/strong>/);
+  assert.match(html,/<code>&lt;img src=x onerror=alert\(1\)&gt;<\/code>/);
+  assert.match(html,/<pre><code>&lt;script&gt;alert\(2\)&lt;\/script&gt;<\/code><\/pre>/);
+  assert.match(html,/<td>&lt;svg onload=alert\(1\)&gt;<\/td>/);
+  assert.doesNotMatch(html,/<script/i);
+  assert.doesNotMatch(html,/<img/i);
+  assert.doesNotMatch(html,/<svg/i);
+  assert.doesNotMatch(html,/<a /);
+  assert.doesNotMatch(html,/<[^>]+onclick=/i);
+  assert.doesNotMatch(html,/<[^>]+onerror=/i);
+  assert.doesNotMatch(html,/<[^>]+onload=/i);
+});
+
+test('Help, Chief of Staff replies and history use the shared Markdown view',()=>{
+  const html=renderMarkdown(read('docs/en.md'));
+  assert.match(html,/<h1>Command Center<\/h1>/);
+  assert.doesNotMatch(html,/<pre>/);
+  assert.match(renderMarkdown(read('docs/es.md')),/<h1>Command Center<\/h1>/);
+  assert.match(read('src/renderer/index.html'),/markdown\.js/);
+  assert.match(read('src/renderer/app.js'),/markdown\(settings\.help\)/);
+  assert.doesNotMatch(read('src/renderer/app.js'),/node\('pre',settings\.help\)/);
+  assert.match(read('src/renderer/panels.js'),/markdown\(reply\.text\)/);
+  assert.match(read('src/renderer/panels.js'),/markdown\(x\.text\)/);
+});
