@@ -250,6 +250,8 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     Object.assign(current, {
       accessToken: next.accessToken,
       refreshToken: next.refreshToken || current.refreshToken,
+      // Core renews these tokens only for the app that received them.
+      clientId: tokenClient({clientId: next.clientId, tokens: next}, current.clientId),
       expiresAt,
       refreshAt: now() + lifetime - Math.min(60000, Math.max(lifetime, 1) / 2),
       ...(next.idToken && {idToken: next.idToken})

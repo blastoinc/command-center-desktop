@@ -188,7 +188,7 @@ function launch(e){
       if(!account?.tokens?.accessToken) return;
       // Adopt only when another app already wrote a different grant for this same account.
       if(account.tokens.accessToken===current.accessToken&&(account.tokens.refreshToken||'')===(current.refreshToken||'')) return;
-      return account.tokens;
+      return {...account.tokens,clientId:account.clientId};
     }catch{/* Keep the in-memory session if the shared store cannot be read. */}
   };
   const sso=createCoreSso({openExternal:url=>e.shell.openExternal(url),

@@ -284,9 +284,11 @@ test('a stale refresh grant adopts tokens another app already saved', async () =
       ? shared : undefined
   });
   await sso.signIn(core, '');
-  shared = {accessToken: 'access-shared', refreshToken: 'refresh-shared', expiresAt: state.time + 300000};
+  shared = {accessToken: 'access-shared', refreshToken: 'refresh-shared', expiresAt: state.time + 300000, clientId: 'bots-desktop'};
   state.time += 250000;
   assert.equal((await sso.credentials()).token, 'access-shared');
+  // The next renewal must name the app that these tokens belong to.
+  assert.equal(sso.snapshot().clientId, 'bots-desktop');
   assert.equal(sso.signedIn, true);
   assert.equal(state.tokens, 1);
 });
