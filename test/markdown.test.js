@@ -131,6 +131,21 @@ test('Help, Chief of Staff replies and history use the shared Markdown view',()=
   assert.match(read('src/renderer/panels.js'),/markdown\(x\.text\)/);
 });
 
+test('List continuation lines stay inside the current item',()=>{
+  assert.equal(
+    renderMarkdown('1. Prepare\n   Review the scope.\n2. Apply'),
+    '<ol><li>Prepare Review the scope.</li><li>Apply</li></ol>'
+  );
+  assert.equal(
+    renderMarkdown('- Prepare\n  Review the scope.\n- Apply'),
+    '<ul><li>Prepare Review the scope.</li><li>Apply</li></ul>'
+  );
+  assert.equal(
+    renderMarkdown('1. Prepare\n\n   Review the scope.\n2. Apply'),
+    '<ol><li>Prepare Review the scope.</li><li>Apply</li></ol>'
+  );
+});
+
 test('Very deep quotes stay text instead of failing',()=>{
   const html=renderMarkdown('> '.repeat(8000)+'end');
   assert.equal(html.match(/<blockquote>/g).length,12);
