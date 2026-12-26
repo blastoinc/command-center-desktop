@@ -45,6 +45,40 @@
     }
     return cleaned;
   }
+  function extractCodes(value,codes){
+    let out='',i=0;
+    while(i<value.length){
+      if(value[i]==='`'){
+        let n=0;
+        while(value[i+n]==='`') n++;
+        let j=i+n,found=-1;
+        while(j<value.length){
+          if(value[j]==='\n') break;
+          if(value[j]==='`'){
+            let m=0;
+            while(value[j+m]==='`') m++;
+            if(m===n){found=j;break;}
+            j+=m;
+            continue;
+          }
+          j++;
+        }
+        if(found>=0){
+          let code=value.slice(i+n,found);
+          if(code.startsWith(' ')&&code.endsWith(' ')&&/[^ ]/.test(code)) code=code.slice(1,-1);
+          codes.push('<code>'+escapeHtml(code)+'</code>');
+          out+='\u0000C'+(codes.length-1)+'\u0000';
+          i=found+n;
+          continue;
+        }
+        out+=value.slice(i,i+n);
+        i+=n;
+        continue;
+      }
+      out+=value[i++];
+    }
+    return out;
+  }
   function extractLinks(value,links){
     let out='',i=0;
     while(i<value.length){
@@ -78,12 +112,9 @@
   function renderInline(text,nested,sharedCodes){
     const codes=sharedCodes||[],links=[];
     let value=String(text??'');
-    if(!sharedCodes) value=value.replace(/`([^`\n]+)`/g,(_,code)=>{
-      codes.push('<code>'+escapeHtml(code)+'</code>');
-      return '\u0000C'+(codes.length-1)+'\u0000';
-    });
+    if(!sharedCodes) value=extractCodes(value,codes);
     value=extractLinks(value,links);
-    if(!nested) value=value.replace(/(^|[\s(])((?:https?:\/\/|mailto:)[^\s<]+)/gi,(all,lead,href,at,whole)=>{
+    if(!nested) value=value.replace(/(^|[\s(])((?:https?:\/\/|mailto:)[^\s<\u0000]+)/gi,(all,lead,href,at,whole)=>{
       const cleaned=trimBareUrl(href,whole.slice(0,at+lead.length));
       const safe=safeHref(cleaned);
       if(!safe) return all;
@@ -98,6 +129,7 @@
     value=value.replace(/(^|[^A-Za-z0-9_])_([^_\n]+)_(?![A-Za-z0-9_])/g,'$1<em>$2</em>');
     value=value.replace(/\u0000L(\d+)\u0000/g,(_,n)=>{
       const link=links[Number(n)];
+      if(!link) return '';
       return '<a href="'+escapeHtml(link.href)+'" target="_blank" rel="noopener noreferrer">'+renderInline(link.label,true,codes)+'</a>';
     });
     if(!sharedCodes) value=value.replace(/\u0000C(\d+)\u0000/g,(_,n)=>codes[Number(n)]);
@@ -143,9 +175,14 @@
     return line.slice(n);
   }
   function fenceOpen(line){
-    const match=/^(\s*)```(.*)$/.exec(line);
+    const match=/^(\s*)(`{3,})([^`]*)$/.exec(line);
     if(!match) return;
-    return {indent:match[1].length,lang:match[2]};
+    return {indent:match[1].length,ticks:match[2].length,lang:match[3]};
+  }
+  function fenceClose(line,ticks,allowIndent){
+    const match=/^(\s*)(`{3,})\s*$/.exec(line);
+    if(!match||match[2].length<ticks) return false;
+    return allowIndent||match[1].length===0;
   }
   function leadingIndent(line){
     return (/^(\s*)/.exec(line)||['',''])[1].length;
@@ -206,7 +243,7 @@
           flushText();
           const body=[];
           i++;
-          while(i<lines.length&&!/^\s*```\s*$/.test(lines[i])) body.push(stripIndent(lines[i++],fence.indent));
+          while(i<lines.length&&!fenceClose(lines[i],fence.ticks,true)) body.push(stripIndent(lines[i++],fence.indent));
           if(i<lines.length) i++;
           chunks.push('<pre><code'+languageClass(fence.lang)+'>'+escapeHtml(body.join('\n'))+'</code></pre>');
           continue;
@@ -221,7 +258,7 @@
   }
   function isBlockStart(lines,i){
     const line=lines[i];
-    return !line.trim()||/^```/.test(line)||/^(#{1,6})\s+/.test(line)||/^>\s?/.test(line)
+    return !line.trim()||/^`{3,}/.test(line)||/^(#{1,6})\s+/.test(line)||/^>\s?/.test(line)
       ||!!listItem(line)||isTableStart(lines,i);
   }
   // Deeper quotes stay plain text, so a hostile reply cannot exhaust the stack.
@@ -233,13 +270,13 @@
     while(i<lines.length){
       const line=lines[i];
       if(!line.trim()){i++;continue;}
-      if(/^```/.test(line)){
-        const lang=line.slice(3);
+      const openFence=fenceOpen(line);
+      if(openFence&&openFence.indent===0){
         const body=[];
         i++;
-        while(i<lines.length&&!/^```\s*$/.test(lines[i])) body.push(lines[i++]);
+        while(i<lines.length&&!fenceClose(lines[i],openFence.ticks,false)) body.push(lines[i++]);
         if(i<lines.length) i++;
-        html.push('<pre><code'+languageClass(lang)+'>'+escapeHtml(body.join('\n'))+'</code></pre>');
+        html.push('<pre><code'+languageClass(openFence.lang)+'>'+escapeHtml(body.join('\n'))+'</code></pre>');
         continue;
       }
       const heading=/^(#{1,6})\s+(.*)$/.exec(line);

@@ -176,3 +176,24 @@ test('A bare address keeps its own last character unless emphasis is open',()=>{
   assert.ok(renderMarkdown('**Bold** then https://example.org/user_.').includes('>https://example.org/user_</a>.'));
   assert.ok(renderMarkdown('**Visit https://example.org/a**').startsWith('<p><strong>Visit <a '));
 });
+
+test('Longer fences and multi-backtick code spans keep their contents',()=>{
+  assert.equal(
+    renderMarkdown('````markdown\n```sh\nnpm test\n```\n````\nAfter'),
+    '<pre><code class="language-markdown">```sh\nnpm test\n```</code></pre><p>After</p>'
+  );
+  assert.equal(
+    renderMarkdown('1. Show\n   ````md\n   ```sh\n   npm test\n   ```\n   ````\n2. Apply'),
+    '<ol><li>Show<pre><code class="language-md">```sh\nnpm test\n```</code></pre></li><li>Apply</li></ol>'
+  );
+  assert.equal(
+    renderMarkdown('Use `` `literal` `` when writing Markdown.'),
+    '<p>Use <code>`literal`</code> when writing Markdown.</p>'
+  );
+});
+
+test('A bare address next to a Markdown link still renders',()=>{
+  const html=renderMarkdown('Visit https://example.org/a[Docs](https://example.org/docs)');
+  assert.match(html,/<a href="https:\/\/example.org\/a" target="_blank" rel="noopener noreferrer">https:\/\/example.org\/a<\/a>/);
+  assert.match(html,/<a href="https:\/\/example.org\/docs" target="_blank" rel="noopener noreferrer">Docs<\/a>/);
+});
