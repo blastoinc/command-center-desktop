@@ -172,7 +172,7 @@ function launch(e){
   const coreUrl=coreOriginForEnv(process.env);
   let sessionChanged=()=>{};
   const accounts=createSharedAccounts();
-  const qr=createQrLogin();
+  const qr=createQrLogin({clientId:process.env.BLASTO_CORE_CLIENT_ID||undefined});
   let currentBaseUrl=origin,currentAccountId=null,applying=false;
   const sso=createCoreSso({openExternal:url=>e.shell.openExternal(url),
     clientId:process.env.BLASTO_CORE_CLIENT_ID||undefined,

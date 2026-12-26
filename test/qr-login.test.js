@@ -136,3 +136,24 @@ test('both copies of the QR format bits match the standard',()=>{
     assert.equal(far,near);
   }
 });
+
+test('QR sign-in reads the replies that Core sends and asks for tokens of this app',async()=>{
+  const access=['e30',Buffer.from(JSON.stringify({sub:'user-1',azp:'command-center-desktop'})).toString('base64url'),'x'].join('.');
+  const expiresAt='2030-01-01T00:00:00Z',asked=[];
+  const qr=createQrLogin({fetchImpl:async(url,init)=>{
+    asked.push(new URL(url));
+    if((init.method||'GET')==='GET')return Response.json({status:'approved',email:'sam@example.com',displayName:'Sam',
+      tokens:{accessToken:access,refreshToken:'refresh-qr',expiresAt}});
+    return Response.json(JSON.parse(init.body).mode==='link'
+      ?{challengeId:'chal-2',expiresAt,qrUri:'blasto://qr-login?v=1&core=https%3A%2F%2Fcore.example&mode=link&code=link-9'}
+      :{challengeId:'chal-1',pollToken:'poll-secret',expiresAt});
+  }});
+  const link=await qr.start({mode:'link',coreUrl:'https://core.example',token:'session-secret'});
+  assert.equal(link.qr,qrPayload('https://core.example','link',{code:'link-9'}));
+  assert.equal(link.expiresAt,Date.parse(expiresAt));
+  await qr.start({mode:'approve',coreUrl:'https://core.example',baseUrl:'https://command.example'});
+  const approved=await qr.poll();
+  assert.equal(asked.at(-1).searchParams.get('clientId'),'command-center-desktop');
+  assert.deepEqual(approved.tokens,{accessToken:access,refreshToken:'refresh-qr',expiresAt:Date.parse(expiresAt)});
+  assert.equal(approved.profile.subject,'user-1');
+});

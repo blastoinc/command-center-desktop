@@ -1,6 +1,7 @@
 'use strict';
 
 const {coreIssuer} = require('./core-sso');
+const contract = require('../contracts/api-v1.json').sso;
 const {svg} = require('./qr');
 
 const present = value => typeof value === 'string' && value.length > 0;
@@ -11,12 +12,28 @@ function qrPayload(coreUrl, mode, fields) {
   return 'blasto://qr-login?' + params.toString();
 }
 
+// Core returns a link code inside its QR address, not as a field of its own.
+function linkCode(data) {
+  try {
+    const url = new URL(first(data.qrUri, data.qr_uri));
+    return url.protocol === 'blasto:' ? url.searchParams.get('code') : undefined;
+  } catch { return undefined; }
+}
+
+// Core sends times as ISO text. Other formats are milliseconds or seconds.
+function moment(value) {
+  const number = Number(value);
+  if (number > 1e12) return number;
+  if (number > 1e9) return number * 1000;
+  return typeof value === 'string' ? Date.parse(value) || 0 : 0;
+}
+
 function tokensFrom(data = {}) {
   const nested = data.tokens && typeof data.tokens === 'object' ? data.tokens : {};
   const accessToken = first(data.accessToken, data.access_token, nested.accessToken, nested.access_token);
   if (!accessToken) return;
   const expiresIn = Number(data.expiresIn ?? data.expires_in ?? nested.expiresIn ?? nested.expires_in);
-  const expiresAt = Number(data.expiresAt ?? data.expires_at ?? nested.expiresAt ?? nested.expires_at)
+  const expiresAt = moment(data.expiresAt ?? data.expires_at ?? nested.expiresAt ?? nested.expires_at)
     || (expiresIn > 0 ? Date.now() + expiresIn * 1000 : Date.now() + 300000);
   return {
     accessToken,
@@ -34,8 +51,8 @@ function tokensFrom(data = {}) {
 function profileFrom(data = {}, tokens) {
   let claims = {};
   try {
-    if (tokens?.idToken) claims = JSON.parse(Buffer.from(tokens.idToken.split('.')[1], 'base64url'));
-  } catch { /* Use the status body when the ID token is absent. */ }
+    claims = JSON.parse(Buffer.from((tokens.idToken || tokens.accessToken).split('.')[1], 'base64url'));
+  } catch { /* Use the status body when no token is readable. */ }
   return {
     subject: first(data.subject, data.sub, claims.sub) || '',
     email: first(data.email, claims.email) || '',
@@ -45,15 +62,14 @@ function profileFrom(data = {}, tokens) {
 }
 
 function expiryOf(data, fallbackMs) {
-  const absolute = Number(data.expiresAt ?? data.expires_at);
-  if (absolute > 1e12) return absolute;
-  if (absolute > 1e9) return absolute * 1000;
+  const absolute = moment(data.expiresAt ?? data.expires_at);
+  if (absolute) return absolute;
   const seconds = Number(data.expiresIn ?? data.expires_in);
   if (seconds > 0) return Date.now() + seconds * 1000;
   return Date.now() + fallbackMs;
 }
 
-function createQrLogin({fetchImpl = fetch, now = Date.now} = {}) {
+function createQrLogin({fetchImpl = fetch, now = Date.now, clientId = contract.clientId} = {}) {
   let pending;
 
   async function request(coreUrl, path, {method = 'GET', body, token, pollToken} = {}) {
@@ -89,7 +105,7 @@ function createQrLogin({fetchImpl = fetch, now = Date.now} = {}) {
     });
     const challengeId = first(data.challengeId, data.challenge_id, data.challenge);
     const pollToken = first(data.pollToken, data.poll_token);
-    const code = first(data.code, data.linkCode, data.link_code);
+    const code = first(data.code, data.linkCode, data.link_code, linkCode(data));
     if (mode === 'link') {
       if (!code) throw Error('failed');
     } else if (!challengeId || !pollToken) throw Error('failed');
@@ -113,7 +129,8 @@ function createQrLogin({fetchImpl = fetch, now = Date.now} = {}) {
       return {ok: true, status: 'pending', expiresAt: pending.expiresAt};
     }
     const data = await request(pending.coreUrl,
-      '/api/auth/qr/status?challengeId=' + encodeURIComponent(pending.challengeId),
+      // Without its own client, Core issues tokens for another Blasto app, which the Worker then refuses.
+      '/api/auth/qr/status?' + new URLSearchParams({challengeId: pending.challengeId, clientId}),
       {pollToken: pending.pollToken});
     const status = String(data.status || data.state || 'pending').toLowerCase();
     if (status === 'pending' || status === 'created' || status === 'scanned') {

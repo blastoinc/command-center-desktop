@@ -32,6 +32,9 @@ function validateDiscovery(data, issuer) {
   for (const key of ['authorization_endpoint', 'token_endpoint', 'end_session_endpoint', 'userinfo_endpoint', 'jwks_uri']) {
     check(new URL(coreIssuer(data[key])).origin === new URL(issuer).origin, 'invalid_core');
   }
+  if (data.revocation_endpoint !== undefined) {
+    check(new URL(coreIssuer(data.revocation_endpoint)).origin === new URL(issuer).origin, 'invalid_core');
+  }
   const methods = data.code_challenge_methods_supported;
   check(methods === undefined || (Array.isArray(methods) && methods.includes(contract.codeChallengeMethod)), 'invalid_core');
   return data;
@@ -73,11 +76,13 @@ function profileFromClaims(claims = {}) {
 // Core ties a refresh token to the app that received it, and another Blasto app may have saved this account.
 function tokenClient(saved, fallback) {
   if (present(saved?.clientId)) return saved.clientId;
-  try {
-    const {azp, aud} = JSON.parse(Buffer.from(saved.tokens.idToken.split('.')[1], 'base64url'));
-    const client = azp || [aud].flat()[0];
-    if (present(client)) return client;
-  } catch { /* Without an ID token, the account belongs to this app. */ }
+  for (const token of [saved?.tokens?.idToken, saved?.tokens?.accessToken]) {
+    try {
+      const {azp, aud} = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
+      const client = azp || [aud].flat()[0];
+      if (present(client)) return client;
+    } catch { /* Without a readable token, the account belongs to this app. */ }
+  }
   return fallback;
 }
 
@@ -126,6 +131,17 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
       check(response.ok);
       return validateDiscovery(await response.json(), issuer);
     } catch { throw new SsoError('invalid_core'); }
+  }
+
+  // QR sign-in returns no ID token, and Core ignores a sign-out page visit that does not name the session.
+  async function revoke(metadata, token) {
+    if (!present(token)) return false;
+    try {
+      const response = await fetchImpl(metadata.revocation_endpoint || metadata.issuer + '/revoke', {
+        method: 'POST', redirect: 'error', signal: within(), headers: {Accept: 'application/json'}, body: new URLSearchParams({token})
+      });
+      return response.ok;
+    } catch { return false; }
   }
 
   async function exchange(metadata, grant, expected, signal, client = clientId) {
@@ -254,6 +270,7 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     if (!current) return {ok: true};
     const {metadata, idToken, clientId: client} = current;
     update(undefined);
+    if (!idToken) return await revoke(metadata, current.accessToken || current.refreshToken) ? {ok: true} : {ok: false, code: 'sign_out'};
     let ended = false;
     try {
       const response = await fetchImpl(endSessionUrl(metadata, client, idToken), {redirect: 'manual', signal: within()});
@@ -270,9 +287,9 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
   // Ends the Core session of a saved account that is not the current one.
   async function endSession(saved) {
     try {
-      const idToken = saved.tokens.idToken;
-      check(present(idToken));
+      const {idToken, accessToken, refreshToken} = saved.tokens;
       const metadata = await discover(saved.coreUrl);
+      if (!present(idToken)) return await revoke(metadata, accessToken || refreshToken);
       const response = await fetchImpl(endSessionUrl(metadata, tokenClient(saved, clientId), idToken),
         {redirect: 'manual', signal: within()});
       return response.status < 400;

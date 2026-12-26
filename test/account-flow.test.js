@@ -27,7 +27,7 @@ async function start(t,{down=[],expired=false}={}){
   const calls=[],listeners={};
   t.mock.method(globalThis,'fetch',async(input,init={})=>{
     const url=new URL(input);
-    calls.push({url,token:new Headers(init.headers).get('authorization')});
+    calls.push({url,body:init.body,token:new Headers(init.headers).get('authorization')});
     if(down.includes(url.host)&&url.pathname==='/logout')throw Error('down');
     if(url.pathname==='/.well-known/openid-configuration'){
       const core=url.origin;
@@ -142,4 +142,19 @@ test('rewriting the shared file keeps fields from other Blasto apps',async t=>{
   const kept=JSON.parse(fs.readFileSync(store.file,'utf8')).accounts[0];
   assert.equal(kept.clientId,'vibe-desktop');
   assert.equal(kept.subject,'user-2');
+});
+
+test('an account from a QR code signs out without an ID token',async t=>{
+  const {control,store,calls}=await start(t);
+  await control('sso','qrStart',{baseUrl:'three.example',coreUrl:'https://core-three.example'});
+  assert.equal((await control('sso','qrPoll')).status,'approved');
+  const revoked=()=>calls.filter(({url})=>url.pathname==='/revoke').map(({url,body})=>[url.host,body.get('token')]);
+  assert.deepEqual(await control('accounts','signOut'),{ok:true});
+  assert.deepEqual(revoked(),[['core-three.example','three-token']]);
+  assert.equal(store.snapshot().accounts.length,2);
+  await control('sso','qrStart',{baseUrl:'three.example',coreUrl:'https://core-three.example'});
+  await control('sso','qrPoll');
+  await control('accounts','switch',{id:accountId('https://two.example','two@example.com')});
+  assert.deepEqual(await control('accounts','signOutAll'),{ok:true});
+  assert.equal(revoked().length,2);
 });
