@@ -130,3 +130,10 @@ test('Help, Chief of Staff replies and history use the shared Markdown view',()=
   assert.match(read('src/renderer/panels.js'),/markdown\(reply\.text\)/);
   assert.match(read('src/renderer/panels.js'),/markdown\(x\.text\)/);
 });
+
+test('Very deep quotes stay text instead of failing',()=>{
+  const html=renderMarkdown('> '.repeat(8000)+'end');
+  assert.equal(html.match(/<blockquote>/g).length,12);
+  assert.match(html,/end<\/p>/);
+  assert.equal(renderMarkdown('> > inner'),'<blockquote><blockquote><p>inner</p></blockquote></blockquote>');
+});

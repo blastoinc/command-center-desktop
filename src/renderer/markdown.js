@@ -152,7 +152,9 @@
     return !line.trim()||/^```/.test(line)||/^(#{1,6})\s+/.test(line)||/^>\s?/.test(line)
       ||!!listItem(line)||isTableStart(lines,i);
   }
-  function renderMarkdown(source){
+  // Deeper quotes stay plain text, so a hostile reply cannot exhaust the stack.
+  const MAX_QUOTES=12;
+  function renderMarkdown(source,depth=0){
     const lines=String(source??'').replace(/\r\n?/g,'\n').split('\n');
     const html=[];
     let i=0;
@@ -175,10 +177,10 @@
         i++;
         continue;
       }
-      if(/^>\s?/.test(line)){
+      if(depth<MAX_QUOTES&&/^>\s?/.test(line)){
         const quoted=[];
         while(i<lines.length&&/^>\s?/.test(lines[i])) quoted.push(lines[i++].replace(/^>\s?/,''));
-        html.push('<blockquote>'+renderMarkdown(quoted.join('\n'))+'</blockquote>');
+        html.push('<blockquote>'+renderMarkdown(quoted.join('\n'),depth+1)+'</blockquote>');
         continue;
       }
       if(isTableStart(lines,i)){
