@@ -143,8 +143,10 @@
     });
     value=escapeHtml(value);
     value=value.replace(/~~([^~\n]+)~~/g,'<del>$1</del>');
-    value=value.replace(/\*\*(?!\s)([^*\n]*[^*\s])\*\*/g,'<strong>$1</strong>');
-    value=value.replace(/(^|[^A-Za-z0-9_])__(?!\s)([^_\n]*[^_\s])__(?![A-Za-z0-9_])/g,'$1<strong>$2</strong>');
+    value=value.replace(/\*\*\*(?!\s)([^\n]+?)(?<!\s)\*\*\*/g,'<strong><em>$1</em></strong>');
+    value=value.replace(/(^|[^A-Za-z0-9_])___(?!\s)([^\n]+?)(?<!\s)___(?![A-Za-z0-9_])/g,'$1<strong><em>$2</em></strong>');
+    value=value.replace(/\*\*(?!\s)((?:(?!\*\*)[^\n])+?)(?<!\s)\*\*/g,'<strong>$1</strong>');
+    value=value.replace(/(^|[^A-Za-z0-9_])__(?!\s)((?:(?!__)[^\n])+?)(?<!\s)__(?![A-Za-z0-9_])/g,'$1<strong>$2</strong>');
     value=value.replace(/(^|[^*])\*(?!\s)([^*\n]*[^*\s])\*(?!\*)/g,'$1<em>$2</em>');
     value=value.replace(/(^|[^A-Za-z0-9_])_(?!\s)([^_\n]*[^_\s])_(?![A-Za-z0-9_])/g,'$1<em>$2</em>');
     value=value.replace(/\u0000L(\d+)\u0000/g,(_,n)=>{

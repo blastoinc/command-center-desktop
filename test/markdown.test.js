@@ -216,3 +216,10 @@ test('A new block ends a table',()=>{
   assert.equal(renderMarkdown(table+'> q | r'),html+'<blockquote><p>q | r</p></blockquote>');
   assert.equal(renderMarkdown(table+'- x | y'),html+'<ul><li>x | y</li></ul>');
 })
+
+test('Strong emphasis can contain italic text',()=>{
+  assert.equal(renderMarkdown('**Important: use *only* staging.**'),'<p><strong>Important: use <em>only</em> staging.</strong></p>');
+  assert.equal(renderMarkdown('__Important: use _only_ staging.__'),'<p><strong>Important: use <em>only</em> staging.</strong></p>');
+  assert.equal(renderMarkdown('*Important: use **only** staging.*'),'<p><em>Important: use <strong>only</strong> staging.</em></p>');
+  assert.equal(renderMarkdown('***bold italic***'),'<p><strong><em>bold italic</em></strong></p>');
+});
