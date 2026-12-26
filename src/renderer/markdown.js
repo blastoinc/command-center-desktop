@@ -124,7 +124,17 @@
     const unordered=/^(\s*)([-*+])\s+(.*)$/.exec(line);
     if(unordered) return {indent:unordered[1].length,ordered:false,text:unordered[3]};
     const ordered=/^(\s*)(\d+)\.\s+(.*)$/.exec(line);
-    if(ordered) return {indent:ordered[1].length,ordered:true,text:ordered[3]};
+    if(ordered) return {indent:ordered[1].length,ordered:true,text:ordered[3],start:Number(ordered[2])};
+  }
+  function stripIndent(line,indent){
+    let n=0;
+    while(n<indent&&(line[n]===' '||line[n]==='\t')) n++;
+    return line.slice(n);
+  }
+  function fenceOpen(line){
+    const match=/^(\s*)```(.*)$/.exec(line);
+    if(!match) return;
+    return {indent:match[1].length,lang:match[2]};
   }
   function leadingIndent(line){
     return (/^(\s*)/.exec(line)||['',''])[1].length;
@@ -143,7 +153,8 @@
   }
   function renderList(lines,start){
     const first=listItem(lines[start]);
-    const tag=first.ordered?'ol':'ul';
+    const open=first.ordered?(first.start!==1?'<ol start="'+first.start+'">':'<ol>'):'<ul>';
+    const close=first.ordered?'</ol>':'</ul>';
     const items=[];
     let i=start;
     while(i<lines.length){
@@ -162,7 +173,13 @@
         i=nested.next;
         continue;
       }
+      const chunks=[];
       const parts=[item.text];
+      const flushText=()=>{
+        if(!parts.length) return;
+        chunks.push(renderInline(parts.join(' ')));
+        parts.length=0;
+      };
       i++;
       while(i<lines.length){
         if(!lines[i].trim()){
@@ -173,12 +190,23 @@
           continue;
         }
         if(listItem(lines[i])||leadingIndent(lines[i])<=first.indent) break;
+        const fence=fenceOpen(lines[i]);
+        if(fence){
+          flushText();
+          const body=[];
+          i++;
+          while(i<lines.length&&!/^\s*```\s*$/.test(lines[i])) body.push(stripIndent(lines[i++],fence.indent));
+          if(i<lines.length) i++;
+          chunks.push('<pre><code'+languageClass(fence.lang)+'>'+escapeHtml(body.join('\n'))+'</code></pre>');
+          continue;
+        }
         parts.push(lines[i].trim());
         i++;
       }
-      items.push('<li>'+renderInline(parts.join(' '))+'</li>');
+      flushText();
+      items.push('<li>'+chunks.join('')+'</li>');
     }
-    return {html:'<'+tag+'>'+items.join('')+'</'+tag+'>',next:i};
+    return {html:open+items.join('')+close,next:i};
   }
   function isBlockStart(lines,i){
     const line=lines[i];

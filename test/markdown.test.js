@@ -146,6 +146,17 @@ test('List continuation lines stay inside the current item',()=>{
   );
 });
 
+test('List items keep fenced code blocks and ordered lists keep their starting number',()=>{
+  assert.equal(
+    renderMarkdown('1. Install\n   ```sh\n   npm ci\n   npm test\n   ```\n2. Apply'),
+    '<ol><li>Install<pre><code class="language-sh">npm ci\nnpm test</code></pre></li><li>Apply</li></ol>'
+  );
+  assert.equal(
+    renderMarkdown('3. Deploy the change\n4. Verify the result'),
+    '<ol start="3"><li>Deploy the change</li><li>Verify the result</li></ol>'
+  );
+});
+
 test('Very deep quotes stay text instead of failing',()=>{
   const html=renderMarkdown('> '.repeat(8000)+'end');
   assert.equal(html.match(/<blockquote>/g).length,12);
