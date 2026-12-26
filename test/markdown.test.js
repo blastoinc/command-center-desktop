@@ -197,3 +197,9 @@ test('A bare address next to a Markdown link still renders',()=>{
   assert.match(html,/<a href="https:\/\/example.org\/a" target="_blank" rel="noopener noreferrer">https:\/\/example.org\/a<\/a>/);
   assert.match(html,/<a href="https:\/\/example.org\/docs" target="_blank" rel="noopener noreferrer">Docs<\/a>/);
 });
+
+test('Signs between spaces stay as typed',()=>{
+  for(const text of ['x * y * z','2 ** 3 ** 4','a _ b _ c'])
+    assert.equal(renderMarkdown(text),'<p>'+text+'</p>');
+  assert.equal(renderMarkdown('*a* **b c** _d_'),'<p><em>a</em> <strong>b c</strong> <em>d</em></p>');
+});

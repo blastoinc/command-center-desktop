@@ -123,10 +123,10 @@
     });
     value=escapeHtml(value);
     value=value.replace(/~~([^~\n]+)~~/g,'<del>$1</del>');
-    value=value.replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>');
-    value=value.replace(/(^|[^A-Za-z0-9_])__([^_\n]+)__(?![A-Za-z0-9_])/g,'$1<strong>$2</strong>');
-    value=value.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g,'$1<em>$2</em>');
-    value=value.replace(/(^|[^A-Za-z0-9_])_([^_\n]+)_(?![A-Za-z0-9_])/g,'$1<em>$2</em>');
+    value=value.replace(/\*\*(?!\s)([^*\n]*[^*\s])\*\*/g,'<strong>$1</strong>');
+    value=value.replace(/(^|[^A-Za-z0-9_])__(?!\s)([^_\n]*[^_\s])__(?![A-Za-z0-9_])/g,'$1<strong>$2</strong>');
+    value=value.replace(/(^|[^*])\*(?!\s)([^*\n]*[^*\s])\*(?!\*)/g,'$1<em>$2</em>');
+    value=value.replace(/(^|[^A-Za-z0-9_])_(?!\s)([^_\n]*[^_\s])_(?![A-Za-z0-9_])/g,'$1<em>$2</em>');
     value=value.replace(/\u0000L(\d+)\u0000/g,(_,n)=>{
       const link=links[Number(n)];
       if(!link) return '';
