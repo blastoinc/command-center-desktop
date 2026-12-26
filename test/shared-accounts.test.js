@@ -25,6 +25,8 @@ test('Blasto URLs normalize bare hosts to HTTPS and allow loopback HTTP',()=>{
   assert.equal(normalizeBlastoUrl('https://command.example/'),'https://command.example');
   assert.equal(normalizeBlastoUrl('http://localhost:8787'),'http://localhost:8787');
   assert.equal(normalizeBlastoUrl('http://127.0.0.1:8787/'),'http://127.0.0.1:8787');
+  assert.equal(normalizeBlastoUrl('command.example:8443'),'https://command.example:8443');
+  assert.equal(normalizeBlastoUrl('https://command.example:8443'),'https://command.example:8443');
   for(const value of ['','http://command.example','https://user:pass@command.example','ftp://command.example'])
     assert.equal(normalizeBlastoUrl(value),undefined,value);
 });
@@ -80,6 +82,16 @@ test('the shared store encrypts tokens, writes atomically and restores the activ
   assert.equal(store.active().email,'rita@example.com');
   store.clear();
   assert.deepEqual(store.snapshot(),{schemaVersion:1,activeAccountId:null,accounts:[]});
+});
+
+test('a failed account watcher does not throw',t=>{
+  const {store}=tempStore(t);
+  const original=fs.watch;
+  fs.watch=()=>{throw Object.assign(new Error('ENOSPC'),{code:'ENOSPC'});};
+  t.after(()=>{fs.watch=original;});
+  const stop=store.watch(()=>{});
+  assert.equal(typeof stop,'function');
+  stop();
 });
 
 test('reading the shared store does not retrigger the account watcher',async t=>{
