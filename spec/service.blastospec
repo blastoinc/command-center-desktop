@@ -57,7 +57,7 @@
     "surface": "desktop",
     "redirectUri": "http://127.0.0.1:{port}/auth/callback",
     "loginScreen": "Signed-out card asks for one self-hosted Blasto URL, remembers the last value, and starts Sign in with Blasto Core. Sign in with QR code uses the Core QR protocol. Secondary Core URL stays under More options. Retry appears only after a connection or sign-in error.",
-    "selfHosted": "Never default or fall back to a hosted Blasto URL. Bare hostnames become HTTPS. HTTP is allowed only for localhost and 127.0.0.1. Localhost HTTP for the switcher and workspace links follows the selected Worker.",
+    "selfHosted": "Never default or fall back to a hosted Blasto URL. Bare hostnames, including host:port, become HTTPS. HTTP is allowed only for localhost and 127.0.0.1. Localhost HTTP for the switcher and workspace links follows the selected Worker.",
     "qr": {
       "version": 1,
       "create": "POST /api/auth/qr/create",

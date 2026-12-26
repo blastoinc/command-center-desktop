@@ -400,7 +400,8 @@ function launch(e){
       if(api?.configured&&streamLocale)void api.switcher.refresh(streamLocale,true);
       void syncAccounts();
     });
-    stopWatch=accounts.watch(()=>{void syncAccounts();});
+    try{stopWatch=accounts.watch(()=>{void syncAccounts();});}
+    catch{stopWatch=()=>{};}
     await accountState.restore().catch(()=>{});
     const stream=async()=>{
       if(api.configured)try{

@@ -24,7 +24,8 @@ function normalizeBlastoUrl(value) {
   if (typeof value !== 'string') return;
   let text = value.trim();
   if (!text || /[\s\x00-\x1f\x7f\\]/.test(text)) return;
-  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(text)) text = 'https://' + text;
+  // A host and port is not a URL scheme. Only values with :// already name a scheme.
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(text)) text = 'https://' + text;
   let url;
   try { url = new URL(text); } catch { return; }
   if (url.username || url.password || url.search || url.hash) return;
@@ -344,7 +345,9 @@ function createSharedAccounts(options = {}) {
       clearTimeout(timer);
       timer = setTimeout(onChange, 50);
     };
-    const watcher = fs.watch(path.dirname(file), notify);
+    let watcher;
+    try { watcher = fs.watch(path.dirname(file), notify); }
+    catch { return () => {}; }
     return () => {
       clearTimeout(timer);
       watcher.close();

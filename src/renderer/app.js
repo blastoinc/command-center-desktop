@@ -8,6 +8,11 @@ const renderApps=createAppSwitcher($('#switcher'),t,window.center);
 window.center.onSwitcher(state=>{if(settings)renderApps(state);});
 window.center.onAccounts?.(()=>{if(settings)void refresh();});
 const panels=createPanels($('aside'),request,refresh,()=>home,t);
+const closePanel=panels.close.bind(panels);
+panels.close=()=>{
+  if(qrActive)void stopQr();
+  closePanel();
+};
 function node(tag,text,onclick){
   return Object.assign(document.createElement(tag),{textContent:text,onclick});
 }
@@ -356,7 +361,12 @@ async function renderLogin(retry){
     card.append(again);
   }
   if(addingAccount){
-    const cancel=node('button',t('cancel'),()=>{addingAccount=false;refresh();});
+    const cancel=node('button',t('cancel'),async()=>{
+      addingAccount=false;
+      await sso('cancel').catch(()=>{});
+      await stopQr();
+      refresh();
+    });
     cancel.className='btn btn-secondary';
     cancel.type='button';
     card.append(cancel);
