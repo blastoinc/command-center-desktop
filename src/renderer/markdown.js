@@ -217,9 +217,9 @@
   }
   function listItem(line){
     const unordered=/^(\s*)([-*+])\s+(.*)$/.exec(line);
-    if(unordered) return {indent:unordered[1].length,ordered:false,text:unordered[3]};
+    if(unordered) return {indent:leadingIndent(line),ordered:false,text:unordered[3]};
     const ordered=/^(\s*)(\d+)\.\s+(.*)$/.exec(line);
-    if(ordered) return {indent:ordered[1].length,ordered:true,text:ordered[3],start:Number(ordered[2])};
+    if(ordered) return {indent:leadingIndent(line),ordered:true,text:ordered[3],start:Number(ordered[2])};
   }
   function stripIndent(line,indent){
     let n=0;
@@ -237,7 +237,7 @@
     return match[1].length<=maxIndent;
   }
   function leadingIndent(line){
-    return (/^(\s*)/.exec(line)||['',''])[1].length;
+    return /^\s*/.exec(line)[0].replace(/\t/g,'    ').length;
   }
   function nextContentIndex(lines,i){
     let j=i;
@@ -263,7 +263,21 @@
     if(!closed&&itemIndent>=0) while(body.length&&!body[body.length-1].trim()){body.pop();i--;}
     return {html:'<pre><code'+languageClass(fence.lang)+'>'+escapeHtml(body.join('\n'))+'</code></pre>',next:closed?i+1:i};
   }
-  function renderList(lines,start){
+  // Reads the rest of a list item as blocks: paragraphs, headings, quotes, tables and code.
+  // After a blank line, four more spaces than the item's text needs make code.
+  function readItemBlocks(lines,i,indent,width,depth){
+    const first=leadingIndent(lines[i]);
+    const size=first>=width+4?width:first;
+    const body=[];
+    while(i<lines.length&&(!lines[i].trim()||leadingIndent(lines[i])>indent)) body.push(dropIndent(lines[i++],size));
+    while(!body[body.length-1].trim()){body.pop();i--;}
+    return {html:renderMarkdown(body.join('\n'),depth+1),next:i};
+  }
+  function dropIndent(line,size){
+    const lead=/^\s*/.exec(line)[0];
+    return lead.replace(/\t/g,'    ').slice(size)+line.slice(lead.length);
+  }
+  function renderList(lines,start,depth=0){
     const first=listItem(lines[start]);
     const open=first.ordered?(first.start!==1?'<ol start="'+first.start+'">':'<ol>'):'<ul>';
     const close=first.ordered?'</ol>':'</ul>';
@@ -279,7 +293,7 @@
       if(!item||item.indent<first.indent) break;
       if(item.indent===first.indent&&item.ordered!==first.ordered) break;
       if(item.indent>first.indent){
-        const nested=renderList(lines,i);
+        const nested=renderList(lines,i,depth);
         if(items.length) items[items.length-1]=items[items.length-1].replace(/<\/li>$/,'')+nested.html+'</li>';
         else items.push('<li>'+nested.html+'</li>');
         i=nested.next;
@@ -292,10 +306,11 @@
         chunks.push(renderInline(joinLines(parts)));
         parts.length=0;
       };
+      const width=lines[i].length-item.text.length;
       // Code can open right after the marker.
       const opened=fenceOpen(item.text);
       if(opened){
-        const code=readFence(lines,i+1,{...opened,indent:lines[i].length-item.text.length},Infinity,first.indent);
+        const code=readFence(lines,i+1,{...opened,indent:width},Infinity,first.indent);
         parts.length=0;
         chunks.push(code.html);
         i=code.next;
@@ -306,15 +321,35 @@
           const n=nextContentIndex(lines,i+1);
           if(listItem(lines[n])) break;
           i=n;
+          if(depth<MAX_QUOTES&&!fenceOpen(lines[i])){
+            flushText();
+            const rest=readItemBlocks(lines,i,first.indent,width,depth);
+            chunks.push(rest.html);
+            i=rest.next;
+          }
           continue;
         }
-        if(listItem(lines[i])||leadingIndent(lines[i])<=first.indent) break;
+        if(listItem(lines[i])) break;
+        if(leadingIndent(lines[i])<=first.indent){
+          // Text on the very next line still belongs to the item.
+          if(!parts.length||isBlockStart(lines,i)) break;
+          parts.push(lines[i++]);
+          continue;
+        }
         const fence=fenceOpen(lines[i]);
         if(fence){
           flushText();
           const code=readFence(lines,i+1,fence,Infinity,first.indent);
           chunks.push(code.html);
           i=code.next;
+          continue;
+        }
+        const inner=lines.slice(i,i+2).map(line=>dropIndent(line,leadingIndent(lines[i])));
+        if(depth<MAX_QUOTES&&isBlockStart(inner,0)){
+          flushText();
+          const rest=readItemBlocks(lines,i,first.indent,leadingIndent(lines[i]),depth);
+          chunks.push(rest.html);
+          i=rest.next;
           continue;
         }
         parts.push(lines[i]);
@@ -367,9 +402,17 @@
         continue;
       }
       if(listItem(line)){
-        const list=renderList(lines,i);
+        const list=renderList(lines,i,depth);
         html.push(list.html);
         i=list.next;
+        continue;
+      }
+      // Four spaces or a tab before text make it code, unless it continues a paragraph.
+      if(leadingIndent(line)>=4){
+        const body=[];
+        while(i<lines.length&&(!lines[i].trim()||leadingIndent(lines[i])>=4)) body.push(dropIndent(lines[i++],4));
+        while(!body[body.length-1].trim()){body.pop();i--;}
+        html.push('<pre><code>'+escapeHtml(body.join('\n'))+'</code></pre>');
         continue;
       }
       const para=[line];
