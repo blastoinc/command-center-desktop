@@ -50,6 +50,16 @@
   function restoreEscapes(value,show){
     return value.replace(/\u0000E(\d+)\u0001/g,(_,code)=>show(String.fromCharCode(Number(code))));
   }
+  // Two spaces or a backslash at the end of a line ask for a line break. Any other line end is a space.
+  // A break waits as the character code of a new line.
+  function joinLines(lines){
+    return lines.map((line,i)=>{
+      const text=line.trim();
+      if(i===lines.length-1) return text;
+      if(line.endsWith('  ')) return text+' \u0000E10\u0001 ';
+      return /(^|[^\\])(\\\\)*\\$/.test(line)?text.slice(0,-1)+' \u0000E10\u0001 ':text+' ';
+    }).join('');
+  }
   function extractCodes(value,codes){
     let out='',i=0;
     while(i<value.length){
@@ -76,7 +86,7 @@
         if(found>=0){
           let code=value.slice(i+n,found);
           if(code.startsWith(' ')&&code.endsWith(' ')&&/[^ ]/.test(code)) code=code.slice(1,-1);
-          codes.push('<code>'+escapeHtml(code)+'</code>');
+          codes.push('<code>'+escapeHtml(code.replace(/ \u0000E10\u0001 /g,' '))+'</code>');
           out+='\u0000C'+(codes.length-1)+'\u0001';
           i=found+n;
           continue;
@@ -174,7 +184,7 @@
       if(!link) return '';
       return '<a href="'+escapeHtml(link.href)+'" target="_blank" rel="noopener noreferrer">'+(link.plain?escapeHtml(link.label):renderInline(link.label,true,codes))+'</a>';
     });
-    if(!sharedCodes) value=restoreEscapes(value,escapeHtml).replace(/\u0000C(\d+)\u0001/g,(_,n)=>codes[Number(n)]);
+    if(!sharedCodes) value=restoreEscapes(value.replace(/ ?\u0000E10\u0001 ?/g,'<br>'),escapeHtml).replace(/\u0000C(\d+)\u0001/g,(_,n)=>codes[Number(n)]);
     return value;
   }
   function splitRow(line){
@@ -241,6 +251,12 @@
     if(item) return item.indent>indent||(item.indent===indent&&item.ordered===ordered);
     return leadingIndent(lines[n])>indent;
   }
+  // Reads a code block from the line after its fence. The fence's own indentation is not part of the code.
+  function readFence(lines,i,fence,maxIndent){
+    const body=[];
+    while(i<lines.length&&!fenceClose(lines[i],fence.ticks,maxIndent)) body.push(stripIndent(lines[i++],fence.indent));
+    return {html:'<pre><code'+languageClass(fence.lang)+'>'+escapeHtml(body.join('\n'))+'</code></pre>',next:Math.min(i+1,lines.length)};
+  }
   function renderList(lines,start){
     const first=listItem(lines[start]);
     const open=first.ordered?(first.start!==1?'<ol start="'+first.start+'">':'<ol>'):'<ul>';
@@ -267,10 +283,17 @@
       const parts=[item.text];
       const flushText=()=>{
         if(!parts.length) return;
-        chunks.push(renderInline(parts.join(' ')));
+        chunks.push(renderInline(joinLines(parts)));
         parts.length=0;
       };
-      i++;
+      // Code can open right after the marker.
+      const opened=fenceOpen(item.text);
+      if(opened){
+        const code=readFence(lines,i+1,{...opened,indent:lines[i].length-item.text.length},Infinity);
+        parts.length=0;
+        chunks.push(code.html);
+        i=code.next;
+      }else i++;
       while(i<lines.length){
         if(!lines[i].trim()){
           if(!continuesList(lines,i+1,first.indent,first.ordered)) break;
@@ -283,14 +306,12 @@
         const fence=fenceOpen(lines[i]);
         if(fence){
           flushText();
-          const body=[];
-          i++;
-          while(i<lines.length&&!fenceClose(lines[i],fence.ticks,Infinity)) body.push(stripIndent(lines[i++],fence.indent));
-          if(i<lines.length) i++;
-          chunks.push('<pre><code'+languageClass(fence.lang)+'>'+escapeHtml(body.join('\n'))+'</code></pre>');
+          const code=readFence(lines,i+1,fence,Infinity);
+          chunks.push(code.html);
+          i=code.next;
           continue;
         }
-        parts.push(lines[i].trim());
+        parts.push(lines[i]);
         i++;
       }
       flushText();
@@ -300,7 +321,7 @@
   }
   function isBlockStart(lines,i){
     const line=lines[i];
-    return !line.trim()||/^ {0,3}(?:`{3}|~{3})/.test(line)||/^ {0,3}#{1,6}\s+/.test(line)||/^ {0,3}>\s?/.test(line)
+    return !line.trim()||(fenceOpen(line)?.indent<=3)||/^ {0,3}#{1,6}\s+/.test(line)||/^ {0,3}>\s?/.test(line)
       ||!!listItem(line)||isTableStart(lines,i);
   }
   // Deeper quotes stay plain text, so a hostile reply cannot exhaust the stack.
@@ -315,11 +336,9 @@
       const openFence=fenceOpen(line);
       // Up to three spaces before a block do not change what it is.
       if(openFence&&openFence.indent<=3){
-        const body=[];
-        i++;
-        while(i<lines.length&&!fenceClose(lines[i],openFence.ticks,3)) body.push(stripIndent(lines[i++],openFence.indent));
-        if(i<lines.length) i++;
-        html.push('<pre><code'+languageClass(openFence.lang)+'>'+escapeHtml(body.join('\n'))+'</code></pre>');
+        const code=readFence(lines,i+1,openFence,3);
+        html.push(code.html);
+        i=code.next;
         continue;
       }
       const heading=/^ {0,3}(#{1,6})\s+(.*)$/.exec(line);
@@ -350,7 +369,7 @@
       const para=[line];
       i++;
       while(i<lines.length&&!isBlockStart(lines,i)) para.push(lines[i++]);
-      html.push('<p>'+renderInline(para.join(' '))+'</p>');
+      html.push('<p>'+renderInline(joinLines(para))+'</p>');
     }
     return html.join('');
   }
