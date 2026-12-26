@@ -32,20 +32,25 @@ function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()
       const credentials=await sso.credentials().catch(()=>null);
       if(credentials?.origin) return credentials.origin;
     }
+    if(coreUrl) return coreUrl;
     if(discoverSso){
       const status=await discoverSso(locale).catch(()=>null);
       if(status?.coreUrl) return status.coreUrl;
     }
-    return coreUrl;
   }
   return async function handle(method,route,body={}){
     if(method==='settings'){
       const selected=route??defaultLocale;
       if(typeof selected!=='string'||!Object.hasOwn(languages,selected)||body.role!==undefined) throw Error();
       locale=selected;
+      let origin=coreUrl;
+      if(sso?.active){
+        const credentials=await sso.credentials().catch(()=>null);
+        if(credentials?.origin) origin=credentials.origin;
+      }
       return {locale,labels:languages[locale],roles:[],
         help:fs.readFileSync(path.join(__dirname,'../docs',locale+'.md'),'utf8'),
-        coreUrl:coreDashboard(await coreOrigin())};
+        coreUrl:coreDashboard(origin)};
     }
     if(method==='sso'){
       if(!sso) return {available:false,signedIn:false};

@@ -56,15 +56,18 @@ test('shortcut, tray count, persistent notification deduplication and deep links
 });
 test('IPC rejects invalid routes and opens only a configured Core dashboard',async()=>{
   const opened=[];
+  let discoveries=0;
   const handle=bridge({
     request:async()=>({}),
     coreUrl:'https://core.example',
+    discoverSso:async()=>{discoveries++;return {available:true,coreUrl:'https://discovered.example/'};},
     openExternal:async url=>opened.push(url)
   });
   const en=await handle('settings','en');
   const es=await handle('settings','es');
   assert.deepEqual(Object.keys(en.labels),Object.keys(es.labels));
   assert.equal(en.coreUrl,'https://core.example/');
+  assert.equal(discoveries,0);
   assert.match(es.help,/Revise/);
   await assert.rejects(handle('GET','//external'));
   await assert.rejects(handle('settings','en',{role:'owner'}));

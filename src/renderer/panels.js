@@ -31,6 +31,25 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
     panel(t('trust_title'),el('p',message===('trust_error_'+reply.code)?t('invalid'):message),
       reply.mfa?el('p',t('trust_mfa')):null,btn('trust_open',()=>call('trust','open')));
   }
+  function shown(value) {
+    if(value==null||value==='') return '';
+    if(Array.isArray(value)) return value.map(shown).filter(Boolean).join(', ');
+    if(typeof value==='object') return Object.values(value).map(shown).filter(Boolean).join(', ');
+    return String(value);
+  }
+  function reviewDetails(scope,impact={}) {
+    const nodes=[];
+    const where=scope?.type?[t(scope.type),shown(scope.ids)].filter(Boolean).join(' '):shown(scope);
+    if(where) nodes.push(el('p',t('scope')+' · '+where));
+    for(const [key,value] of Object.entries(impact)) {
+      if(key==='action'||value==null||value==='') continue;
+      const text=shown(value);
+      if(!text) continue;
+      const label=t(key);
+      nodes.push(el('p',label===key?text:label+' · '+text));
+    }
+    return nodes;
+  }
   function trust() {
     panel(t('trust_title'),el('p',t('trust_hint')),btn('trust_open',()=>call('trust','open')));
   }
@@ -44,8 +63,8 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
         return;
       }
       if(reply.confirmation) {
-        const {id,impact}=reply.confirmation;
-        panel(t('review'),el('h3',t(impact.action)),
+        const {id,scope,impact}=reply.confirmation;
+        panel(t('review'),el('h3',t(impact.action)),...reviewDetails(scope,impact),
           btn('confirm',()=>run('/confirm',{id})),btn('cancel',close));
         return;
       }
@@ -91,7 +110,7 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
         checks.push(result.confirmation);
       }
       panel(t('review')+' · '+t(action));
-      for(const check of checks) root.append(el('h3',check.impact.name));
+      for(const check of checks) root.append(el('h3',check.impact.name),...reviewDetails(check.scope,check.impact));
       const confirm=btn('confirm',async()=>{
         confirm.disabled=true;
         try{

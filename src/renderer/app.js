@@ -75,7 +75,7 @@ function signIn(coreUrl){
       }
       localStorage.setItem('coreUrl',url.value.trim());
       panels.close();
-      account();
+      await configure();
       await syncTheme();
     };
     if(run)await run(start,task,{pendingLabel:t('sso_waiting'),successLabel:t('sso_signIn')});
@@ -157,7 +157,9 @@ async function refresh(){
   if(h.modules.bots)nav.append(node('button',t('bots')+' · '+count('active')+' '+t('active')+' · '+count('blocked')+' '+t('blocked'),panels.roster));
   for(const x of h.modules.standards)
     nav.append(node('button',t(x)+' · '+(h.summary[x].compliant??'–')+'% · '+h.summary[x].hard_drift+' '+t('drift'),()=>panels.standards(x)));
-  if(settings.coreUrl)nav.append(node('button',t('trust_title'),panels.trust));
+  const state=await account();
+  if(id!==sequence)return;
+  if(settings.coreUrl||state?.coreUrl)nav.append(node('button',t('trust_title'),panels.trust));
   if(!h.me.permissions.includes('attention:read'))return;
   queue.append(node('h2',t('attention')));
   for(const item of h.attention){
