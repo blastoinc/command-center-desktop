@@ -253,3 +253,14 @@ test('A link never holds another link',()=>{
   assert.equal(html,'<p><a href="https://e.test/docs" target="_blank" rel="noopener noreferrer">![Build](https://e.test/b.png)</a></p>');
   assert.equal(renderMarkdown('(*https://e.test/x*).'),'<p>(<em><a href="https://e.test/x" target="_blank" rel="noopener noreferrer">https://e.test/x</a></em>).</p>');
 });
+
+test('Blocks can be indented by up to three spaces',()=>{
+  assert.equal(renderMarkdown('  ```sh\n  npm ci\n    npm test\n  ```\nThen'),'<pre><code class="language-sh">npm ci\n  npm test</code></pre><p>Then</p>')
+  assert.equal(renderMarkdown('text\n   ## Next'),'<p>text</p><h2>Next</h2>')
+  assert.equal(renderMarkdown('  > a\n > b'),'<blockquote><p>a b</p></blockquote>')
+})
+
+test('A bare address is shown exactly as typed',()=>{
+  for(const url of ['https://e.test/api/__name__','https://e.test/*a*/b','https://e.test/~~x~~/y'])
+    assert.equal(renderMarkdown(url),'<p><a href="'+url+'" target="_blank" rel="noopener noreferrer">'+url+'</a></p>');
+});
