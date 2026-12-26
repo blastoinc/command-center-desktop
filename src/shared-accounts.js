@@ -258,7 +258,7 @@ function createSharedAccounts(options = {}) {
     return store.accounts.find(account => account.id === store.activeAccountId) || mostRecent(store.accounts) || null;
   }
 
-  function upsert(entry) {
+  function upsert(entry, {activate = true} = {}) {
     const baseUrl = normalizeBlastoUrl(entry.baseUrl);
     const identity = present(entry.email) ? entry.email : entry.subject;
     if (!baseUrl || !present(identity) || !present(entry.tokens?.accessToken)) throw Error('invalid');
@@ -287,7 +287,7 @@ function createSharedAccounts(options = {}) {
         lastUsedAt: stamp
       };
       store.accounts = store.accounts.filter(item => item.id !== id).concat(account);
-      store.activeAccountId = id;
+      if (activate || !store.activeAccountId) store.activeAccountId = id;
       save(store);
       return publicAccount(account);
     });

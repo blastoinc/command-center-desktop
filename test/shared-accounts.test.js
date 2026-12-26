@@ -84,6 +84,19 @@ test('the shared store encrypts tokens, writes atomically and restores the activ
   assert.deepEqual(store.snapshot(),{schemaVersion:1,activeAccountId:null,accounts:[]});
 });
 
+test('renewing an account keeps the one that another app made active',t=>{
+  const {store}=tempStore(t);
+  const entry=(name,token)=>({baseUrl:'https://command.example',coreUrl:'https://core.example',email:name,
+    tokens:{accessToken:token,refreshToken:token+'-refresh',expiresAt:50}});
+  const sam=store.upsert(entry('sam@example.com','one'),{activate:false});
+  // The first account becomes active either way.
+  assert.equal(store.snapshot().activeAccountId,sam.id);
+  const rita=store.upsert(entry('rita@example.com','two'));
+  store.upsert(entry('sam@example.com','three'),{activate:false});
+  assert.equal(store.snapshot().activeAccountId,rita.id);
+  assert.equal(store.load().store.accounts.find(account=>account.id===sam.id).tokens.accessToken,'three');
+  assert.match(fs.readFileSync(path.join(__dirname,'../src/main.js'),'utf8'),/\{activate:!renewed\}/);
+});
 test('a failed account watcher does not throw',t=>{
   const {store}=tempStore(t);
   const original=fs.watch;

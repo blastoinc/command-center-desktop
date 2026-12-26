@@ -5,7 +5,7 @@ const {pathToFileURL}=require('node:url');
 const {createApiClient}=require('./api-client');
 const {createCoreSso,coreIssuer}=require('./core-sso');
 const {validOrigin,incomingOrigin}=require('./switcher');
-const {createSharedAccounts,normalizeBlastoUrl,allowedOrigin}=require('./shared-accounts');
+const {createSharedAccounts,normalizeBlastoUrl,allowedOrigin,accountId}=require('./shared-accounts');
 const {createQrLogin}=require('./qr-login');
 const theme=require('./theme');
 const shortcut='CommandOrControl+Shift+Space';
@@ -206,10 +206,12 @@ function launch(e){
       }
       if(!currentBaseUrl) return;
       try{
+        // Renewing the open account in the background must not undo an account switch made in another app.
+        const renewed=currentAccountId===accountId(currentBaseUrl,snapshot.email||snapshot.subject);
         const saved=accounts.upsert({
           baseUrl:currentBaseUrl,coreUrl:snapshot.coreUrl,clientId:snapshot.clientId,email:snapshot.email,subject:snapshot.subject,
           displayName:snapshot.displayName,avatarUrl:snapshot.avatarUrl,tokens:snapshot.tokens
-        });
+        },{activate:!renewed});
         currentAccountId=saved.id;
       }catch{/* Keep the in-memory session if the shared store cannot be written. */}
     }});
