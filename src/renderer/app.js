@@ -397,11 +397,13 @@ async function configure(){
   account();
   await refresh();
 }
-async function refresh(){
+// The timer passes background, so it never replaces a sign-in form that someone is filling in.
+async function refresh(background){
   const id=++sequence;
   let h;
   try{h=await request('GET','/home');}catch{
     if(id!==sequence)return;
+    if(background===true&&!home&&$('#queue form.signin'))return;
     if(home)panels.close();
     home=null;$('#identity').textContent='';
     const state=await account();
@@ -480,4 +482,4 @@ onNavigate(route=>{
   else if(settings)refresh();
 });
 configure();
-setInterval(refresh,30000);
+setInterval(()=>refresh(true),30000);
