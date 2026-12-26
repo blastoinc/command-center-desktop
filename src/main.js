@@ -21,6 +21,13 @@ function coreOriginForEnv(env){
 function coreDashboard(value){
   try{return coreIssuer(value)+'/';}catch{return;}
 }
+function safeExternalUrl(value){
+  try{
+    const url=new URL(value);
+    if(url.protocol==='mailto:') return url.href;
+    if((url.protocol==='http:'||url.protocol==='https:')&&!url.username&&!url.password) return url.href;
+  }catch{}
+}
 function deepLink(value,origin,localMode){
   // Never move a launch or Core session to an origin supplied by another process.
   const workspace=incomingOrigin(value,localMode);
@@ -72,7 +79,7 @@ function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()
           if(connect&&baseUrl){
             const ready=await connect(baseUrl,body.coreUrl);
             if(!ready.ok) return ready;
-            return sso.signIn(ready.coreUrl,languages[locale].sso_return);
+            return sso.signIn(ready.coreUrl,languages[locale].sso_return,ready.commit);
           }
           return sso.signIn(body.coreUrl,languages[locale].sso_return);
         }
@@ -182,7 +189,7 @@ function launch(e){
       if(!currentBaseUrl) return;
       try{
         const saved=accounts.upsert({
-          baseUrl:currentBaseUrl,coreUrl:snapshot.coreUrl,email:snapshot.email,subject:snapshot.subject,
+          baseUrl:currentBaseUrl,coreUrl:snapshot.coreUrl,clientId:snapshot.clientId,email:snapshot.email,subject:snapshot.subject,
           displayName:snapshot.displayName,avatarUrl:snapshot.avatarUrl,tokens:snapshot.tokens
         });
         currentAccountId=saved.id;
@@ -199,17 +206,20 @@ function launch(e){
     if(win.isMinimized())win.restore();
     win.show();win.focus();win.webContents.send('navigate',route);
   };
-  async function connect(baseUrl,coreOverride){
-    const next=allowedOrigin(baseUrl);
-    if(!next) return {ok:false,code:'invalid_core'};
+  function useOrigin(next){
     currentBaseUrl=next;
     origin=next;
     api.setOrigin(next);
     api.disconnect();
-    const status=await api.discoverSso('en').catch(()=>({available:false}));
+  }
+  async function connect(baseUrl,coreOverride){
+    const next=allowedOrigin(baseUrl);
+    if(!next) return {ok:false,code:'invalid_core'};
+    // Ask the new Worker without credentials. The current account keeps its own Worker until sign-in succeeds.
+    const status=await createApiClient({origin:next,localMode}).discoverSso('en').catch(()=>({available:false}));
     const issuer=normalizeBlastoUrl(coreOverride)||status.coreUrl||coreUrl;
     if(!issuer) return {ok:false,code:'invalid_core'};
-    return {ok:true,coreUrl:issuer,available:status.available};
+    return {ok:true,coreUrl:issuer,available:status.available,commit:()=>useOrigin(next)};
   }
   async function applyAccount(account){
     if(!account) return {ok:false,code:'failed'};
@@ -221,14 +231,10 @@ function launch(e){
       }catch{/* Fall back to the stored identity when the ID token is absent. */}
       const identity=account.id.split('|').slice(1).join('|');
       const restored=await sso.restore({
-        coreUrl:account.coreUrl,email:account.email,displayName:account.displayName,avatarUrl:account.avatarUrl,
+        coreUrl:account.coreUrl,clientId:account.clientId,email:account.email,displayName:account.displayName,avatarUrl:account.avatarUrl,
         subject:subject||(!account.email||identity!==account.email?identity:undefined),tokens:account.tokens
-      });
+      },()=>useOrigin(allowedOrigin(account.baseUrl)||account.baseUrl));
       if(!restored.ok) return restored;
-      currentBaseUrl=allowedOrigin(account.baseUrl)||account.baseUrl;
-      origin=currentBaseUrl;
-      api.setOrigin(currentBaseUrl);
-      api.disconnect();
       currentAccountId=account.id;
       accounts.setActive(account.id);
       return {ok:true};
@@ -252,36 +258,45 @@ function launch(e){
       return applyAccount(account);
     },
     async switchTo(id){
-      const account=accounts.setActive(id);
+      const account=accounts.load().store.accounts.find(item=>item.id===id);
       if(!account) return {ok:false,code:'failed'};
       return applyAccount(account);
     },
     async signOutCurrent(){
       const id=currentAccountId||accounts.snapshot().activeAccountId;
-      if(id) accounts.remove(id);
-      const next=accounts.active();
-      if(next) return applyAccount(next);
-      const result=await sso.signOut();
+      // End this session on Core before another saved account takes its place.
+      const ending=sso.signOut();
       currentAccountId=null;
-      return result;
+      if(id) accounts.remove(id);
+      const result=await ending;
+      const next=accounts.active();
+      if(!next) return result;
+      const applied=await applyAccount(next);
+      return result.ok?applied:result;
     },
     async signOutAll(){
-      accounts.clear();
+      const id=currentAccountId;
+      const others=accounts.load().store.accounts.filter(account=>!sso.signedIn||account.id!==id);
+      // Sign out here first, so an unreachable Core cannot keep anyone signed in on this computer.
+      const ending=sso.signOut();
       currentAccountId=null;
+      accounts.clear();
       qr.cancel();
-      return sso.signOut();
+      const [result,...ended]=await Promise.all([ending,...others.map(account=>sso.endSession(account))]);
+      return result.ok&&!ended.every(Boolean)?{ok:false,code:'sign_out'}:result;
     },
     async completeQr(result){
-      if(!result?.tokens?.accessToken||!currentBaseUrl) return {ok:false,code:'failed'};
+      const baseUrl=allowedOrigin(result?.baseUrl);
+      if(!result?.tokens?.accessToken||!baseUrl) return {ok:false,code:'failed'};
       applying=true;
       try{
         const restored=await sso.restore({
           coreUrl:result.coreUrl,email:result.profile?.email,displayName:result.profile?.displayName,
           avatarUrl:result.profile?.avatarUrl,subject:result.profile?.subject,tokens:result.tokens
-        });
+        },()=>useOrigin(baseUrl));
         if(!restored.ok) return restored;
         const saved=accounts.upsert({
-          baseUrl:currentBaseUrl,coreUrl:result.coreUrl,email:result.profile?.email,
+          baseUrl,coreUrl:result.coreUrl,clientId:sso.snapshot()?.clientId,email:result.profile?.email,
           subject:result.profile?.subject||result.profile?.email||'signed-in',
           displayName:result.profile?.displayName,avatarUrl:result.profile?.avatarUrl,tokens:result.tokens
         });
@@ -316,8 +331,16 @@ function launch(e){
       backgroundColor:theme.background(theme.resolve(cachedTheme,e.nativeTheme.shouldUseDarkColors)),
       webPreferences:{
       preload:path.join(__dirname,'preload.js'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
-    win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-    win.webContents.on('will-navigate',event=>event.preventDefault());
+    win.webContents.setWindowOpenHandler(({url})=>{
+      const safe=safeExternalUrl(url);
+      if(safe) void e.shell.openExternal(safe);
+      return {action:'deny'};
+    });
+    win.webContents.on('will-navigate',(event,url)=>{
+      event.preventDefault();
+      const safe=safeExternalUrl(url);
+      if(safe) void e.shell.openExternal(safe);
+    });
     win.on('close',event=>{if(!quitting){event.preventDefault();win.hide();}});
     win.webContents.once('did-finish-load',()=>focus(pending||process.argv.map(routeFor).find(Boolean)||'home'));
     const trayFile=iconPath('tray.png',app.isPackaged,process.resourcesPath);
@@ -440,5 +463,5 @@ function launch(e){
     win.loadFile(page);
   });
 }
-module.exports={shortcut,bridge,badges,deepLink,launch,localeForOS,coreOriginForEnv,coreDashboard,theme,iconPath};
+module.exports={shortcut,bridge,badges,deepLink,launch,localeForOS,coreOriginForEnv,coreDashboard,safeExternalUrl,theme,iconPath};
 if(require.main===module) launch(require('electron'));

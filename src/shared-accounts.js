@@ -81,9 +81,14 @@ function decrypt(value, key) {
   return Buffer.concat([decipher.update(Buffer.from(parts[2], 'base64')), decipher.final()]).toString('utf8');
 }
 
+// Other Blasto apps store these times as milliseconds or as ISO text.
+function millis(value) {
+  return Number(value) || Date.parse(value) || 0;
+}
+
 function mapTokens(tokens, transform) {
   if (!tokens || typeof tokens !== 'object') return {accessToken: '', refreshToken: '', expiresAt: 0};
-  const next = {expiresAt: Number(tokens.expiresAt) || 0};
+  const next = {expiresAt: millis(tokens.expiresAt)};
   for (const field of TOKEN_FIELDS) {
     if (tokens[field] != null && tokens[field] !== '') next[field] = transform(tokens[field]);
   }
@@ -172,6 +177,8 @@ function readStore(file, key) {
       if (!present(account?.id) || !present(account.baseUrl)) continue;
       try {
         accounts.push({
+          // Keep the fields that other Blasto apps save, such as the client that owns the tokens.
+          ...account,
           id: account.id,
           baseUrl: account.baseUrl,
           coreUrl: account.coreUrl || '',
@@ -197,6 +204,7 @@ function writeStore(file, key, store) {
     schemaVersion: SCHEMA_VERSION,
     activeAccountId: store.activeAccountId,
     accounts: store.accounts.map(account => ({
+      ...account,
       id: account.id,
       baseUrl: account.baseUrl,
       coreUrl: account.coreUrl,
@@ -212,7 +220,7 @@ function writeStore(file, key, store) {
 }
 
 function mostRecent(accounts) {
-  return accounts.slice().sort((a, b) => String(b.lastUsedAt).localeCompare(String(a.lastUsedAt)))[0];
+  return accounts.slice().sort((a, b) => millis(b.lastUsedAt) - millis(a.lastUsedAt))[0];
 }
 
 function createSharedAccounts(options = {}) {
@@ -258,12 +266,14 @@ function createSharedAccounts(options = {}) {
       const stamp = now();
       const previous = store.accounts.find(account => account.id === id);
       const account = {
+        ...previous,
         id,
         baseUrl,
         coreUrl: normalizeBlastoUrl(entry.coreUrl) || entry.coreUrl || '',
         email: entry.email || '',
         displayName: entry.displayName || '',
         avatarUrl: entry.avatarUrl || '',
+        ...(present(entry.clientId) && {clientId: entry.clientId}),
         tokens: {
           accessToken: entry.tokens.accessToken,
           refreshToken: entry.tokens.refreshToken || '',

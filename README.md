@@ -34,7 +34,7 @@ Command Center uses Spanish when the OS locale starts with `es` and English othe
 
 Appearance uses `theme_preference`: `system` (default, follows the operating system), `light` (06 Iridescent Horizon) or `dark` (03 Dusk Atelier). Open **Settings** for the System / Light / Dark control. The choice is cached on this device so the window does not flash the wrong theme at launch. After a signed-in session, Command Center reads and writes the same preference on the Blasto Core profile through the Worker. If Core does not confirm the write, the device cache keeps the choice.
 
-Press Command or Control with Shift and Space to focus the Chief of Staff. Press Alt+A to review a pending approval. The frozen help pages are available in [English](docs/en.md) and [Spanish](docs/es.md).
+Press Command or Control with Shift and Space to focus the Chief of Staff. Press Alt+A to review a pending approval. The frozen help pages are available in [English](docs/en.md) and [Spanish](docs/es.md). Chief of Staff replies, conversation history and Help render Markdown after raw HTML is escaped. Links open only for `http`, `https` and `mailto`.
 
 ## Development
 

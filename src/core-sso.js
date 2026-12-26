@@ -70,6 +70,17 @@ function profileFromClaims(claims = {}) {
   };
 }
 
+// Core ties a refresh token to the app that received it, and another Blasto app may have saved this account.
+function tokenClient(saved, fallback) {
+  if (present(saved?.clientId)) return saved.clientId;
+  try {
+    const {azp, aud} = JSON.parse(Buffer.from(saved.tokens.idToken.split('.')[1], 'base64url'));
+    const client = azp || [aud].flat()[0];
+    if (present(client)) return client;
+  } catch { /* Without an ID token, the account belongs to this app. */ }
+  return fallback;
+}
+
 // Resolves with the code from the first callback that carries the expected state.
 async function listen({state, signal, message}) {
   const {promise, resolve, reject} = Promise.withResolvers();
@@ -117,10 +128,10 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     } catch { throw new SsoError('invalid_core'); }
   }
 
-  async function exchange(metadata, grant, expected, signal) {
+  async function exchange(metadata, grant, expected, signal, client = clientId) {
     const response = await fetchImpl(metadata.token_endpoint, {
       method: 'POST', redirect: 'error', signal: within(signal), headers: {Accept: 'application/json'},
-      body: new URLSearchParams({...grant, client_id: clientId})
+      body: new URLSearchParams({...grant, client_id: client})
     });
     const data = await response.json();
     check(response.ok, data?.error === 'invalid_grant' ? 'expired' : 'failed');
@@ -128,11 +139,13 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     // A refresh response may omit the ID token, but sign-in may not.
     check(present(data.id_token) || expected.subject);
     const claims = data.id_token
-      ? verifyIdToken(data.id_token, {issuer: metadata.issuer, clientId, now: now(), ...expected}) : {sub: expected.subject};
+      ? verifyIdToken(data.id_token, {issuer: metadata.issuer, clientId: client, now: now(), ...expected}) : {sub: expected.subject};
     const lifetime = (data.expires_in > 0 ? data.expires_in : 300) * 1000;
     return {
-      metadata, subject: claims.sub, accessToken: data.access_token,
-      profile: data.id_token ? profileFromClaims(claims) : expected.profile,
+      metadata, clientId: client, subject: claims.sub, accessToken: data.access_token,
+      // A renewed ID token may leave out details that sign-in already returned.
+      profile: {...expected.profile, ...(data.id_token &&
+        Object.fromEntries(Object.entries(profileFromClaims(claims)).filter(([, value]) => value)))},
       ...(data.id_token && {idToken: data.id_token}),
       ...(data.refresh_token && {refreshToken: data.refresh_token}),
       expiresAt: now() + lifetime, refreshAt: now() + lifetime - Math.min(60000, lifetime / 2)
@@ -143,6 +156,7 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     if (!session) return null;
     return {
       coreUrl: session.metadata.issuer,
+      clientId: session.clientId,
       subject: session.subject,
       email: session.profile?.email || '',
       displayName: session.profile?.displayName || '',
@@ -163,7 +177,8 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     onSession(snapshot());
   }
 
-  async function signIn(coreUrl, message) {
+  // commit runs right before the session changes, so its Worker origin never pairs with another session.
+  async function signIn(coreUrl, message, commit = () => {}) {
     cancel();
     const attempt = pending = new AbortController();
     const {signal} = attempt;
@@ -187,6 +202,7 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
         grant_type: 'authorization_code', code, redirect_uri: listener.redirectUri, code_verifier: verifier
       }, {nonce}, signal);
       signal.throwIfAborted();
+      commit();
       update(next);
       return {ok: true};
     } catch (error) {
@@ -209,7 +225,7 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
       check(current.refreshToken, 'expired');
       const next = await exchange(current.metadata,
         {grant_type: 'refresh_token', refresh_token: current.refreshToken},
-        {subject: current.subject, profile: current.profile});
+        {subject: current.subject, profile: current.profile}, undefined, current.clientId);
       if (session === current) {
         Object.assign(current, next);
         onSession(snapshot());
@@ -236,30 +252,44 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     cancel();
     const current = session;
     if (!current) return {ok: true};
-    const {metadata, idToken} = current;
+    const {metadata, idToken, clientId: client} = current;
     update(undefined);
     let ended = false;
     try {
-      const response = await fetchImpl(endSessionUrl(metadata, clientId, idToken), {redirect: 'manual', signal: within()});
+      const response = await fetchImpl(endSessionUrl(metadata, client, idToken), {redirect: 'manual', signal: within()});
       ended = response.status < 400;
     } catch { /* The browser can still end the session. */ }
     try {
       // The browser has its own Core cookies. Windows caps this URL at 2081 characters, so leave out the token.
-      await openExternal(endSessionUrl(metadata, clientId));
+      await openExternal(endSessionUrl(metadata, client));
       ended = true;
     } catch { /* Core may already have confirmed. */ }
     return ended ? {ok: true} : {ok: false, code: 'sign_out'};
   }
 
-  async function restore(saved) {
+  // Ends the Core session of a saved account that is not the current one.
+  async function endSession(saved) {
+    try {
+      const idToken = saved.tokens.idToken;
+      check(present(idToken));
+      const metadata = await discover(saved.coreUrl);
+      const response = await fetchImpl(endSessionUrl(metadata, tokenClient(saved, clientId), idToken),
+        {redirect: 'manual', signal: within()});
+      return response.status < 400;
+    } catch { return false; }
+  }
+
+  async function restore(saved, commit = () => {}) {
     cancel();
     try {
       check(saved?.coreUrl && present(saved.tokens?.accessToken), 'failed');
       const metadata = await discover(saved.coreUrl);
       const expiresAt = Number(saved.tokens.expiresAt) || now();
       const lifetime = Math.max(expiresAt - now(), 0);
+      commit();
       update({
         metadata,
+        clientId: tokenClient(saved, clientId),
         subject: saved.subject,
         accessToken: saved.tokens.accessToken,
         refreshToken: saved.tokens.refreshToken,
@@ -285,7 +315,7 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
   }
 
   return {
-    signIn, signOut, cancel, credentials, restore, clearLocal, snapshot,
+    signIn, signOut, endSession, cancel, credentials, restore, clearLocal, snapshot,
     get signedIn() { return Boolean(session); },
     // Stays true after sign-out so that the launch session cannot quietly take over.
     get active() { return active; }

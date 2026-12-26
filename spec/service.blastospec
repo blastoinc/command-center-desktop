@@ -82,7 +82,10 @@
     "fileMode": "0600",
     "encryption": "AES-256-GCM enc:v1:<iv_b64>:<tag_b64>:<ciphertext_b64>",
     "restore": "On launch, window focus, and shared file changes, restore activeAccountId or the most recently used account.",
-    "switcher": "Top-right avatar menu switches accounts, links a mobile device with a QR code, adds another account, signs out, and signs out of all accounts when two or more are saved."
+    "switcher": "Top-right avatar menu switches accounts, links a mobile device with a QR code, adds another account, signs out, and signs out of all accounts when two or more are saved.",
+    "origin": "The Worker address changes only together with its session. Adding an account never sends the current token to the new address.",
+    "client": "Each account keeps the clientId that received its tokens. Core renews a token only for that client. Fields saved by other Blasto apps are kept.",
+    "signOut": "Sign out ends the Core session and then restores the next saved account. Sign out of all accounts ends every saved Core session. A Core that does not confirm is reported, and the local accounts are removed either way."
   },
   "trust_guardrails": {
     "repository": "blastoinc/core",
@@ -130,5 +133,9 @@
     "fallback": "Without Core, or when Core does not confirm, synced is false and the device cache keeps the choice.",
     "kit": {"source":"blastoinc/branding/ui","version":"2.0.0","path":"src/renderer/brand"}
   },
-  "capabilities":["cross-app-switcher","calm-home","attention","sse","desk-handoff","adaptive-entitlements","audit","undo","help-assistant","core-sso","trust_guardrails","theme","shared-accounts"]
+  "markdown": {
+    "surfaces": ["chief of staff replies","history","help"],
+    "safe": "Escape raw HTML first. Render headings, emphasis, lists, quotes, code, tables and http, https or mailto links."
+  },
+  "capabilities":["cross-app-switcher","calm-home","attention","sse","desk-handoff","adaptive-entitlements","audit","undo","help-assistant","core-sso","trust_guardrails","theme","shared-accounts","markdown"]
 }

@@ -11,8 +11,11 @@ const panels=createPanels($('aside'),request,refresh,()=>home,t);
 function node(tag,text,onclick){
   return Object.assign(document.createElement(tag),{textContent:text,onclick});
 }
+function markdown(text){
+  return typeof markdownView==='function'?markdownView(text):node('p',text);
+}
 function help(){
-  panels.panel(t('help'),node('pre',settings.help),node('button',t('chief'),()=>$('#prompt').focus()));
+  panels.panel(t('help'),markdown(settings.help),node('button',t('chief'),()=>$('#prompt').focus()));
 }
 function applyTheme(preference){
   const pref=preference==='light'||preference==='dark'?preference:'system';
@@ -100,6 +103,12 @@ async function renderAccountSwitcher(){
   if(!menu.hidden)fillAccountMenu(state,active);
   return state;
 }
+function showSignOut(result){
+  addingAccount=false;
+  if(result?.code!=='sign_out')return;
+  loginError=t('sso_error_sign_out');
+  panels.panel(t('sso_accounts'),node('p',loginError));
+}
 function fillAccountMenu(state,active){
   const menu=$('#account-menu');
   const header=node('div');
@@ -138,8 +147,7 @@ function fillAccountMenu(state,active){
   add.setAttribute('role','menuitem');
   const out=node('button',t('sso_signOutAccount'),async()=>{
     closeAccountMenu();
-    await accounts('signOut');
-    addingAccount=false;
+    showSignOut(await accounts('signOut'));
     await refresh();
   });
   out.className='account-row';
@@ -148,8 +156,7 @@ function fillAccountMenu(state,active){
   if(state.accounts.length>1){
     const all=node('button',t('sso_signOutAll'),async()=>{
       closeAccountMenu();
-      await accounts('signOutAll');
-      addingAccount=false;
+      showSignOut(await accounts('signOutAll'));
       await refresh();
     });
     all.className='account-row';
