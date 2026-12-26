@@ -28,7 +28,7 @@ async function start(t,{down=[],expired=false,hold}={}){
   t.mock.method(globalThis,'fetch',async(input,init={})=>{
     const url=new URL(input);
     calls.push({url,body:init.body,token:new Headers(init.headers).get('authorization')});
-    if(down.includes(url.host)&&url.pathname==='/logout')throw Error('down');
+    if(down.includes(url.host)&&['/logout','/.well-known/openid-configuration'].includes(url.pathname))throw Error('down');
     if(url.pathname==='/.well-known/openid-configuration'){
       const core=url.origin;
       if(hold?.host===url.host) await new Promise(resolve=>{hold.release=resolve;});
@@ -197,4 +197,33 @@ test('an account restores the subject from its token, never an email saved as on
   assert.equal((await control('accounts','switch',{id})).ok,true);
   await control('GET','/home');
   assert.equal(store.active().tokens.accessToken,'two-token-2');
+});
+
+test('the sign-in page does not stop a saved account that is still opening',async t=>{
+  const hold={host:'core-two.example'};
+  const {control,store}=await start(t,{hold});
+  const switching=control('accounts','switch',{id:accountId('https://two.example','two@example.com')});
+  for(let i=0;i<200&&!hold.release;i++) await new Promise(resolve=>setTimeout(resolve,10));
+  assert.ok(hold.release);
+  await control('sso','qrCancel');
+  hold.release();
+  assert.deepEqual(await switching,{ok:true});
+  assert.equal(store.active().email,'two@example.com');
+});
+
+test('an account removed in another app closes even when the next one cannot open',async t=>{
+  const down=[];
+  const {control,store,calls}=await start(t,{down});
+  await control('GET','/home');
+  down.push('core-two.example');
+  store.remove(accountId('https://one.example','one@example.com'));
+  assert.equal((await control('accounts','restore')).ok,false);
+  assert.equal((await control('sso','status')).signedIn,false);
+  const count=calls.length;
+  await control('GET','/home').catch(()=>{});
+  assert.deepEqual(calls.slice(count).filter(({token})=>token),[]);
+  assert.equal(store.snapshot().accounts.length,1);
+  down.pop();
+  assert.equal((await control('accounts','restore')).ok,true);
+  assert.equal((await control('sso','status')).signedIn,true);
 });

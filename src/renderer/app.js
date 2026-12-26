@@ -107,11 +107,15 @@ async function renderAccountSwitcher(){
   if(!menu.hidden)fillAccountMenu(state,active);
   return state;
 }
-function showSignOut(result){
+async function showSignOut(result){
   addingAccount=false;
-  if(result?.code!=='sign_out')return;
-  loginError=t('sso_error_sign_out');
-  panels.panel(t('sso_accounts'),node('p',loginError));
+  // Close the old account's panels first, so the message below stays open.
+  panels.close();
+  shownAccount=undefined;
+  const failed=result?.code==='sign_out'?t('sso_error_sign_out'):'';
+  if(failed)loginError=failed;
+  await refresh();
+  if(failed&&home)panels.panel(t('sso_accounts'),node('p',failed));
 }
 function fillAccountMenu(state,active){
   const menu=$('#account-menu');
@@ -152,8 +156,7 @@ function fillAccountMenu(state,active){
   add.setAttribute('role','menuitem');
   const out=node('button',t('sso_signOutAccount'),async()=>{
     closeAccountMenu();
-    showSignOut(await accounts('signOut'));
-    await refresh();
+    await showSignOut(await accounts('signOut'));
   });
   out.className='account-row';
   out.setAttribute('role','menuitem');
@@ -161,8 +164,7 @@ function fillAccountMenu(state,active){
   if(state.accounts.length>1){
     const all=node('button',t('sso_signOutAll'),async()=>{
       closeAccountMenu();
-      showSignOut(await accounts('signOutAll'));
-      await refresh();
+      await showSignOut(await accounts('signOutAll'));
     });
     all.className='account-row';
     all.setAttribute('role','menuitem');

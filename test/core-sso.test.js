@@ -277,6 +277,24 @@ test('cancel during Worker discovery does not start browser or QR sign-in', asyn
   assert.deepEqual(started, ['cancel', 'qrCancel', 'cancel', 'qrCancel']);
 });
 
+test('starting a QR code ends a browser sign-in that is still open', async () => {
+  let end;
+  const handle = bridge({
+    request: async () => ({}),
+    sso: {
+      signedIn: false,
+      signIn: () => new Promise(resolve => { end = () => resolve({ok: false, code: 'cancelled'}); }),
+      cancel() { end?.(); }
+    },
+    connect: async () => ({ok: true, coreUrl: core}),
+    qr: {start: async () => ({ok: true}), cancel() {}}
+  });
+  const browser = handle('sso', 'signIn', {baseUrl: 'command.example'});
+  for (let i = 0; i < 50 && !end; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await handle('sso', 'qrStart', {baseUrl: 'command.example'})).ok, true);
+  assert.deepEqual(await browser, {ok: false, code: 'cancelled'});
+});
+
 test('an invalid Blasto URL is rejected before browser sign-in', async () => {
   const started = [];
   const handle = bridge({
