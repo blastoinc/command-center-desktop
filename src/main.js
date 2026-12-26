@@ -167,7 +167,8 @@ function launch(e){
   const {app,BrowserWindow,ipcMain,globalShortcut,Notification,Tray,Menu,nativeImage}=e;
   if(!app.requestSingleInstanceLock()){app.quit();return;}
   let origin=allowedOrigin(process.env.COMMAND_CENTER_URL)||process.env.COMMAND_CENTER_URL;
-  const localMode=process.env.BLASTO_LOCAL_MODE==='true'||Boolean(origin&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin));
+  const localFor=value=>process.env.BLASTO_LOCAL_MODE==='true'||Boolean(value&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(value));
+  let localMode=localFor(origin);
   const routeFor=url=>deepLink(url,origin,localMode);
   const coreUrl=coreOriginForEnv(process.env);
   let sessionChanged=()=>{};
@@ -209,6 +210,7 @@ function launch(e){
   function useOrigin(next){
     currentBaseUrl=next;
     origin=next;
+    localMode=localFor(next);
     api.setOrigin(next);
     api.disconnect();
   }
@@ -216,7 +218,7 @@ function launch(e){
     const next=allowedOrigin(baseUrl);
     if(!next) return {ok:false,code:'invalid_core'};
     // Ask the new Worker without credentials. The current account keeps its own Worker until sign-in succeeds.
-    const status=await createApiClient({origin:next,localMode}).discoverSso('en').catch(()=>({available:false}));
+    const status=await createApiClient({origin:next,localMode:localFor(next)}).discoverSso('en').catch(()=>({available:false}));
     const issuer=normalizeBlastoUrl(coreOverride)||status.coreUrl||coreUrl;
     if(!issuer) return {ok:false,code:'invalid_core'};
     return {ok:true,coreUrl:issuer,available:status.available,commit:()=>useOrigin(next)};
@@ -232,7 +234,7 @@ function launch(e){
       const identity=account.id.split('|').slice(1).join('|');
       const restored=await sso.restore({
         coreUrl:account.coreUrl,clientId:account.clientId,email:account.email,displayName:account.displayName,avatarUrl:account.avatarUrl,
-        subject:subject||(!account.email||identity!==account.email?identity:undefined),tokens:account.tokens
+        subject:account.subject||subject||(!account.email||identity!==account.email?identity:undefined),tokens:account.tokens
       },()=>useOrigin(allowedOrigin(account.baseUrl)||account.baseUrl));
       if(!restored.ok) return restored;
       currentAccountId=account.id;

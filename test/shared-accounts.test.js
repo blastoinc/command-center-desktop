@@ -61,6 +61,7 @@ test('the shared store encrypts tokens, writes atomically and restores the activ
   }
   const active=store.active();
   assert.equal(active.tokens.accessToken,'access-1');
+  assert.equal(active.subject,'sam');
   const snap=store.snapshot();
   assert.equal(snap.accounts[0].email,'sam@example.com');
   assert.equal(snap.accounts[0].tokens,undefined);
@@ -160,4 +161,28 @@ test('Core restore rebuilds a session from stored tokens',async()=>{
   }),{ok:true});
   assert.equal(sso.signedIn,true);
   assert.deepEqual(await sso.credentials(),{origin:core,token:'access-restored'});
+});
+
+test('signing out cancels an account restore that is still discovering Core',async()=>{
+  const core='https://core.example';
+  const metadata={
+    issuer:core,authorization_endpoint:core+'/authorize',token_endpoint:core+'/token',
+    end_session_endpoint:core+'/logout',userinfo_endpoint:core+'/userinfo',
+    jwks_uri:core+'/.well-known/jwks.json',code_challenge_methods_supported:['S256']
+  };
+  let release,started;
+  const waiting=new Promise(resolve=>{started=resolve;});
+  const sso=createCoreSso({
+    openExternal:async()=>{},
+    fetchImpl:()=>new Promise(resolve=>{started();release=()=>resolve(Response.json(metadata));})
+  });
+  const restoring=sso.restore({
+    coreUrl:core,subject:'sam',email:'sam@example.com',
+    tokens:{accessToken:'access-restored',refreshToken:'refresh-restored',expiresAt:Date.now()+60000}
+  });
+  await waiting;
+  sso.clearLocal();
+  release();
+  assert.deepEqual(await restoring,{ok:false,code:'cancelled'});
+  assert.equal(sso.signedIn,false);
 });

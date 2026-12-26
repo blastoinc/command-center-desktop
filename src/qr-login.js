@@ -120,36 +120,50 @@ function createQrLogin({fetchImpl = fetch, now = Date.now, clientId = contract.c
   }
 
   async function poll() {
-    if (!pending) return {ok: false, code: 'failed'};
-    if (now() >= pending.expiresAt) {
+    const challenge = pending;
+    if (!challenge) return {ok: false, code: 'failed'};
+    if (challenge.polling) return challenge.polling;
+    const run = (async () => {
+      if (now() >= challenge.expiresAt) {
+        if (pending === challenge) pending = undefined;
+        return pending && pending !== challenge
+          ? {ok: true, status: 'pending', expiresAt: pending.expiresAt}
+          : {ok: false, status: 'expired', code: 'timeout'};
+      }
+      if (!challenge.challengeId || !challenge.pollToken) {
+        return {ok: true, status: 'pending', expiresAt: challenge.expiresAt};
+      }
+      const data = await request(challenge.coreUrl,
+        // Without its own client, Core issues tokens for another Blasto app, which the Worker then refuses.
+        '/api/auth/qr/status?' + new URLSearchParams({challengeId: challenge.challengeId, clientId}),
+        {pollToken: challenge.pollToken});
+      if (pending !== challenge) {
+        return pending
+          ? {ok: true, status: 'pending', expiresAt: pending.expiresAt}
+          : {ok: false, code: 'cancelled'};
+      }
+      const status = String(data.status || data.state || 'pending').toLowerCase();
+      if (status === 'pending' || status === 'created' || status === 'scanned') {
+        return {ok: true, status: 'pending', expiresAt: challenge.expiresAt};
+      }
+      if (status === 'expired' || status === 'denied' || status === 'cancelled') {
+        pending = undefined;
+        return {ok: false, status, code: status === 'expired' ? 'timeout' : 'cancelled'};
+      }
+      if (status !== 'approved' && status !== 'linked' && status !== 'complete') {
+        return {ok: true, status: 'pending', expiresAt: challenge.expiresAt};
+      }
+      const tokens = tokensFrom(data);
+      const result = {
+        ok: true, status: challenge.mode === 'link' ? 'linked' : 'approved',
+        coreUrl: challenge.coreUrl, baseUrl: challenge.baseUrl, tokens, profile: profileFrom(data, tokens)
+      };
       pending = undefined;
-      return {ok: false, status: 'expired', code: 'timeout'};
-    }
-    if (!pending.challengeId || !pending.pollToken) {
-      return {ok: true, status: 'pending', expiresAt: pending.expiresAt};
-    }
-    const data = await request(pending.coreUrl,
-      // Without its own client, Core issues tokens for another Blasto app, which the Worker then refuses.
-      '/api/auth/qr/status?' + new URLSearchParams({challengeId: pending.challengeId, clientId}),
-      {pollToken: pending.pollToken});
-    const status = String(data.status || data.state || 'pending').toLowerCase();
-    if (status === 'pending' || status === 'created' || status === 'scanned') {
-      return {ok: true, status: 'pending', expiresAt: pending.expiresAt};
-    }
-    if (status === 'expired' || status === 'denied' || status === 'cancelled') {
-      pending = undefined;
-      return {ok: false, status, code: status === 'expired' ? 'timeout' : 'cancelled'};
-    }
-    if (status !== 'approved' && status !== 'linked' && status !== 'complete') {
-      return {ok: true, status: 'pending', expiresAt: pending.expiresAt};
-    }
-    const tokens = tokensFrom(data);
-    const result = {
-      ok: true, status: pending.mode === 'link' ? 'linked' : 'approved',
-      coreUrl: pending.coreUrl, baseUrl: pending.baseUrl, tokens, profile: profileFrom(data, tokens)
-    };
-    pending = undefined;
-    return result;
+      return result;
+    })();
+    challenge.polling = run;
+    try { return await run; }
+    finally { if (challenge.polling === run) challenge.polling = undefined; }
   }
 
   function cancel() {

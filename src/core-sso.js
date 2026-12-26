@@ -130,7 +130,10 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
         {redirect: 'error', headers: {Accept: 'application/json'}, signal: within(signal)});
       check(response.ok);
       return validateDiscovery(await response.json(), issuer);
-    } catch { throw new SsoError('invalid_core'); }
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason instanceof SsoError ? signal.reason : new SsoError('cancelled');
+      throw new SsoError('invalid_core');
+    }
   }
 
   // QR sign-in returns no ID token, and Core ignores a sign-out page visit that does not name the session.
@@ -298,9 +301,12 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
 
   async function restore(saved, commit = () => {}) {
     cancel();
+    const attempt = pending = new AbortController();
+    const {signal} = attempt;
     try {
       check(saved?.coreUrl && present(saved.tokens?.accessToken), 'failed');
-      const metadata = await discover(saved.coreUrl);
+      const metadata = await discover(saved.coreUrl, signal);
+      signal.throwIfAborted();
       const expiresAt = Number(saved.tokens.expiresAt) || now();
       const lifetime = Math.max(expiresAt - now(), 0);
       commit();
@@ -322,7 +328,10 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
       });
       return {ok: true};
     } catch (error) {
-      return {ok: false, code: error instanceof SsoError ? error.code : 'failed'};
+      const reason = signal.aborted ? signal.reason : error;
+      return {ok: false, code: reason instanceof SsoError ? reason.code : 'failed'};
+    } finally {
+      if (pending === attempt) pending = undefined;
     }
   }
 

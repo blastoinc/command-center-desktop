@@ -28,7 +28,7 @@ function coreFailure(data) {
 }
 
 function createApiClient({origin, session, sso, localMode=false, onSwitcher=()=>{}, fetchImpl = fetch}) {
-  let connection = new AbortController(), ssoStatus, currentOrigin = origin;
+  let connection = new AbortController(), ssoStatus, currentOrigin = origin, local = Boolean(localMode) || loopback(origin);
 
   async function send(method, path, locale, body) {
     const {signal} = connection;
@@ -78,7 +78,7 @@ function createApiClient({origin, session, sso, localMode=false, onSwitcher=()=>
       if (data?.switcher !== undefined) return data;
     }
     return null;
-  }, onSwitcher, localMode);
+  }, onSwitcher, local);
 
   async function request(method, route, body = {}, locale = 'en') {
     const path = '/api' + route;
@@ -141,6 +141,8 @@ function createApiClient({origin, session, sso, localMode=false, onSwitcher=()=>
   function setOrigin(value) {
     currentOrigin = value;
     ssoStatus = undefined;
+    local = Boolean(localMode) || loopback(value);
+    switcher.setLocal(local);
   }
 
   return {

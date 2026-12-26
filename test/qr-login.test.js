@@ -157,3 +157,31 @@ test('QR sign-in reads the replies that Core sends and asks for tokens of this a
   assert.deepEqual(approved.tokens,{accessToken:access,refreshToken:'refresh-qr',expiresAt:Date.parse(expiresAt)});
   assert.equal(approved.profile.subject,'user-1');
 });
+
+test('a late QR poll stays with the challenge that started it',async()=>{
+  let release,created=0;
+  const qr=createQrLogin({
+    fetchImpl:async(url,init)=>{
+      if(String(url).includes('/create')){
+        created++;
+        return Response.json({challengeId:'chal-'+created,pollToken:'poll-'+created,expiresIn:60});
+      }
+      if(String(url).includes('chal-1')){
+        await new Promise(resolve=>{release=resolve;});
+        return Response.json({status:'approved',access_token:'old-token',expires_in:300});
+      }
+      return Response.json({status:'pending'});
+    }
+  });
+  await qr.start({mode:'approve',coreUrl:'https://core.example',baseUrl:'https://command.example'});
+  const first=qr.poll();
+  const second=qr.poll();
+  for(let i=0;i<50&&!release;i++)await new Promise(resolve=>setTimeout(resolve,0));
+  await qr.start({mode:'approve',coreUrl:'https://core.example',baseUrl:'https://command.example'});
+  release();
+  assert.equal((await first).status,'pending');
+  assert.equal((await second).status,'pending');
+  assert.equal(qr.current().qr.includes('chal-2'),true);
+  qr.cancel();
+  assert.equal(qr.current(),null);
+});

@@ -36,7 +36,7 @@ async function start(t,{down=[],expired=false}={}){
     }
     if(url.pathname==='/api/auth/qr/create')return Response.json({challengeId:'challenge-1',pollToken:'poll-1',expiresIn:60});
     if(url.pathname==='/api/auth/qr/status')return Response.json({status:'approved',accessToken:'three-token',
-      email:'three@example.com',expiresIn:3600});
+      email:'three@example.com',subject:'user-3',expiresIn:3600});
     if(url.pathname==='/token'){
       const fields=Object.fromEntries(init.body);
       // Core refuses a refresh token that another client received.
@@ -148,6 +148,7 @@ test('an account from a QR code signs out without an ID token',async t=>{
   const {control,store,calls}=await start(t);
   await control('sso','qrStart',{baseUrl:'three.example',coreUrl:'https://core-three.example'});
   assert.equal((await control('sso','qrPoll')).status,'approved');
+  assert.equal(store.active().subject,'user-3');
   const revoked=()=>calls.filter(({url})=>url.pathname==='/revoke').map(({url,body})=>[url.host,body.get('token')]);
   assert.deepEqual(await control('accounts','signOut'),{ok:true});
   assert.deepEqual(revoked(),[['core-three.example','three-token']]);

@@ -273,6 +273,7 @@ function createSharedAccounts(options = {}) {
         email: entry.email || '',
         displayName: entry.displayName || '',
         avatarUrl: entry.avatarUrl || '',
+        subject: present(entry.subject) ? entry.subject : (previous?.subject || ''),
         ...(present(entry.clientId) && {clientId: entry.clientId}),
         tokens: {
           accessToken: entry.tokens.accessToken,
