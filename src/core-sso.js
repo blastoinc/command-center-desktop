@@ -197,6 +197,12 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     onSession(snapshot());
   }
 
+  // Core accepts a refresh token once. Let a renewal that has started finish, so its account is saved with the new one.
+  async function settled(signal) {
+    while (session?.renewal) await session.renewal.catch(() => {});
+    signal.throwIfAborted();
+  }
+
   // commit runs right before the session changes, so its Worker origin never pairs with another session.
   async function signIn(coreUrl, message, commit = () => {}) {
     cancel();
@@ -221,7 +227,7 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
       const next = await exchange(metadata, {
         grant_type: 'authorization_code', code, redirect_uri: listener.redirectUri, code_verifier: verifier
       }, {nonce}, signal);
-      signal.throwIfAborted();
+      await settled(signal);
       commit();
       update(next);
       return {ok: true};
@@ -336,7 +342,7 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     try {
       check(saved?.coreUrl && present(saved.tokens?.accessToken), 'failed');
       const metadata = await discover(saved.coreUrl, signal);
-      signal.throwIfAborted();
+      await settled(signal);
       const expiresAt = Number(saved.tokens.expiresAt) || now();
       const lifetime = Math.max(expiresAt - now(), 0);
       commit();

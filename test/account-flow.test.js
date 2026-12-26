@@ -40,6 +40,7 @@ async function start(t,{down=[],expired=false,hold}={}){
       email:'three@example.com',subject:'user-3',expiresIn:3600});
     if(url.pathname==='/token'){
       const fields=Object.fromEntries(init.body);
+      if(hold?.renewal===url.host) await new Promise(resolve=>{hold.release=resolve;});
       // Core refuses a refresh token that another client received.
       if(fields.client_id!==clients[fields.refresh_token])return Response.json({error:'invalid_grant'},{status:400});
       const name=fields.refresh_token.split('-')[0];
@@ -209,6 +210,40 @@ test('the sign-in page does not stop a saved account that is still opening',asyn
   hold.release();
   assert.deepEqual(await switching,{ok:true});
   assert.equal(store.active().email,'two@example.com');
+});
+
+test('the open account saves its renewed credential while another account is opening',async t=>{
+  const saved=store=>store.load().store.accounts.find(account=>account.email==='one@example.com').tokens.refreshToken;
+  const ready=async hold=>{
+    for(let i=0;i<200&&!hold.release;i++) await new Promise(resolve=>setTimeout(resolve,10));
+    assert.ok(hold.release);
+  };
+  const two={id:accountId('https://two.example','two@example.com')};
+  await t.test('and the switch is cancelled',async t=>{
+    const hold={host:'core-two.example'};
+    const {control,store}=await start(t,{hold,expired:true});
+    const switching=control('accounts','switch',two);
+    await ready(hold);
+    await control('GET','/home');
+    assert.equal(saved(store),'one-refresh-2');
+    await control('sso','cancel');
+    hold.release();
+    assert.deepEqual(await switching,{ok:false,code:'cancelled'});
+    assert.equal(store.active().email,'one@example.com');
+  });
+  await t.test('and the switch finishes first',async t=>{
+    const hold={renewal:'core-one.example'};
+    const {control,store}=await start(t,{hold,expired:true});
+    const home=control('GET','/home').catch(()=>{});
+    await ready(hold);
+    const switching=control('accounts','switch',two);
+    await new Promise(resolve=>setTimeout(resolve,50));
+    hold.release();
+    assert.deepEqual(await switching,{ok:true});
+    await home;
+    assert.equal(saved(store),'one-refresh-2');
+    assert.equal(store.active().email,'two@example.com');
+  });
 });
 
 test('an account removed in another app closes even when the next one cannot open',async t=>{

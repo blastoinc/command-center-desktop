@@ -263,6 +263,11 @@ function launch(e){
     api.setOrigin(next);
     api.disconnect();
   }
+  // Runs when the next session is ready. Until then the open account keeps saving its renewed credential.
+  function replaceSession(next){
+    applying=true;
+    useOrigin(next);
+  }
   async function connect(baseUrl,coreOverride){
     const next=allowedOrigin(baseUrl);
     if(!next) return {ok:false,code:'invalid_core'};
@@ -274,7 +279,6 @@ function launch(e){
   }
   async function applyAccount(account){
     if(!account) return {ok:false,code:'failed'};
-    applying=true;
     try{
       let subject;
       for(const token of [account.tokens.idToken,account.tokens.accessToken])try{
@@ -286,7 +290,7 @@ function launch(e){
       const restored=await sso.restore({
         coreUrl:account.coreUrl,clientId:account.clientId,email:account.email,displayName:account.displayName,avatarUrl:account.avatarUrl,
         subject:subject||(!account.email||identity!==account.email?identity:undefined),tokens:account.tokens
-      },()=>useOrigin(allowedOrigin(account.baseUrl)||account.baseUrl));
+      },()=>replaceSession(allowedOrigin(account.baseUrl)||account.baseUrl));
       if(!restored.ok) return restored;
       currentAccountId=account.id;
       accounts.setActive(account.id);
@@ -357,12 +361,12 @@ function launch(e){
     async completeQr(result){
       const baseUrl=allowedOrigin(result?.baseUrl);
       if(!result?.tokens?.accessToken||!baseUrl) return {ok:false,code:'failed'};
-      applying=completingQr=true;
+      completingQr=true;
       try{
         const restored=await sso.restore({
           coreUrl:result.coreUrl,email:result.profile?.email,displayName:result.profile?.displayName,
           avatarUrl:result.profile?.avatarUrl,subject:result.profile?.subject,tokens:result.tokens
-        },()=>useOrigin(baseUrl));
+        },()=>replaceSession(baseUrl));
         if(!restored.ok) return restored;
         remember({
           baseUrl,coreUrl:result.coreUrl,clientId:sso.snapshot()?.clientId,email:result.profile?.email,
