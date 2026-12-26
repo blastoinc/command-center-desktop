@@ -96,7 +96,7 @@
     "light": "06 Iridescent Horizon",
     "dark": "03 Dusk Atelier",
     "module": "command-center",
-    "control": "Settings shows System, Light and Dark. System follows the operating system.",
+    "control": "Settings is the single place for language and appearance. It shows System, Light and Dark. System follows the operating system.",
     "cache": "Main process userData and renderer localStorage key blasto.theme_preference. Applied before first paint.",
     "profile": ["GET /api/profile/theme","PUT /api/profile/theme"],
     "core": "After a signed-in session, the Worker relays theme_preference to the Core profile. Tokens stay in the main process.",
