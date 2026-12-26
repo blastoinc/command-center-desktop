@@ -79,20 +79,40 @@
     }
     return out;
   }
+  // Pairs each [ with its own ], so a label can hold brackets. A link inside a label wins over the outer one.
+  function bracketEnds(value){
+    const ends=new Map();
+    let open=[];
+    for(let i=0;i<value.length;i++){
+      if(value[i]==='[') open.push(i);
+      else if(value[i]===']'&&open.length){
+        const start=open.pop();
+        ends.set(start,i);
+        if(value[i+1]==='('&&value[start-1]!=='!') open=[];
+      }
+    }
+    return ends;
+  }
+  // Pairs each ( with its own ) on the same line.
+  function parenEnds(value){
+    const ends=new Map();
+    let open=[];
+    for(let i=0;i<value.length;i++){
+      if(value[i]==='\n') open=[];
+      else if(value[i]==='(') open.push(i);
+      else if(value[i]===')'&&open.length) ends.set(open.pop(),i);
+    }
+    return ends;
+  }
   function extractLinks(value,links){
+    const ends=bracketEnds(value),parens=parenEnds(value);
     let out='',i=0;
     while(i<value.length){
       if(value[i]==='['){
-        const close=value.indexOf(']',i+1);
+        const close=ends.get(i);
         if(close>i&&value[close+1]==='('){
-          let j=close+2,depth=1;
-          while(j<value.length&&depth){
-            if(value[j]==='\n') break;
-            if(value[j]==='(') depth++;
-            else if(value[j]===')') depth--;
-            if(depth) j++;
-          }
-          if(depth===0){
+          const j=parens.get(close+1);
+          if(j!==undefined){
             const label=value.slice(i+1,close);
             const href=value.slice(close+2,j);
             const safe=safeHref(href);
@@ -158,7 +178,7 @@
     const header=splitRow(lines[start]);
     let i=start+2;
     const rows=[];
-    while(i<lines.length&&lines[i].includes('|')&&lines[i].trim()) rows.push(splitRow(lines[i++]));
+    while(i<lines.length&&lines[i].includes('|')&&!isBlockStart([lines[i]],0)) rows.push(splitRow(lines[i++]));
     const head='<thead><tr>'+header.map(cell=>'<th>'+renderInline(cell)+'</th>').join('')+'</tr></thead>';
     const body=rows.length?'<tbody>'+rows.map(row=>'<tr>'+header.map((_,n)=>'<td>'+renderInline(row[n]||'')+'</td>').join('')+'</tr>').join('')+'</tbody>':'';
     return {html:'<div class="table-wrap"><table>'+head+body+'</table></div>',next:i};

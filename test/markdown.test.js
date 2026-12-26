@@ -203,3 +203,16 @@ test('Signs between spaces stay as typed',()=>{
     assert.equal(renderMarkdown(text),'<p>'+text+'</p>');
   assert.equal(renderMarkdown('*a* **b c** _d_'),'<p><em>a</em> <strong>b c</strong> <em>d</em></p>');
 });
+
+test('Link labels can hold brackets',()=>{
+  assert.equal(renderMarkdown('[Read [v2] docs](https://e.test/)'),'<p>'+'<a href="https://e.test/" target="_blank" rel="noopener noreferrer">Read [v2] docs</a></p>');
+  assert.equal(renderMarkdown('[a [b](https://e.test/)'),'<p>[a '+'<a href="https://e.test/" target="_blank" rel="noopener noreferrer">b</a></p>');
+})
+
+test('A new block ends a table',()=>{
+  const table='Name | Value\n--- | ---\na | b\n'
+  const html='<div class="table-wrap"><table><thead><tr><th>Name</th><th>Value</th></tr></thead><tbody><tr><td>a</td><td>b</td></tr></tbody></table></div>'
+  assert.equal(renderMarkdown(table+'## Yes | No'),html+'<h2>Yes | No</h2>');
+  assert.equal(renderMarkdown(table+'> q | r'),html+'<blockquote><p>q | r</p></blockquote>');
+  assert.equal(renderMarkdown(table+'- x | y'),html+'<ul><li>x | y</li></ul>');
+})
