@@ -37,7 +37,13 @@ function appearance(){
 function settingsPanel(){
   const status=node('p');
   status.setAttribute('role','status');
-  panels.panel(t('settings'),appearance(),status);
+  const language=node('button',locale==='es'?'English':'Español',()=>{
+    locale=locale==='es'?'en':'es';localStorage.setItem('locale',locale);configure();
+  });
+  language.className='btn btn-secondary';
+  const languageGroup=node('div');
+  languageGroup.append(node('strong',t('language')),language);
+  panels.panel(t('settings'),appearance(),languageGroup,status);
   kit()?.syncThemeControls();
 }
 async function persistTheme(preference){
@@ -111,7 +117,6 @@ async function configure(){
   for(const key of ['send','history','help','settings'])$('#'+key).textContent=t(key);
   $('#voice').title=t('voice');
   $('#prompt').placeholder=t('ask');
-  $('#language').textContent=locale==='es'?'English':'Español';
   bindTheme();
   kit()?.setStrings({theme:t('theme'),system:t('theme_system'),light:t('theme_light'),dark:t('theme_dark')});
   const cached=await theme('get').catch(()=>({theme_preference:'system'}));
@@ -181,7 +186,6 @@ $('form').onsubmit=e=>{
   if(kit()?.runAction)void kit().runAction(button,task,{pendingLabel:t('send')});
   else void task();
 };
-$('#language').onclick=()=>{locale=locale==='es'?'en':'es';localStorage.setItem('locale',locale);configure();};
 $('#help').onclick=help;
 $('#settings').onclick=settingsPanel;
 $('#history').onclick=panels.history;
