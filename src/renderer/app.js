@@ -331,7 +331,7 @@ async function renderLogin(retry){
   more.className='signin-more';
   const summary=node('summary',t('sso_more'));
   const core=Object.assign(node('input'),{type:'text',name:'core',placeholder:'https://',
-    value:state.coreUrl||'',autocomplete:'url',spellcheck:false});
+    value:'',autocomplete:'url',spellcheck:false});
   const coreField=node('label',t('sso_coreUrl'));
   coreField.append(core);
   more.append(summary,coreField);
@@ -402,6 +402,7 @@ async function refresh(){
     return;
   }
   if(id!==sequence)return;
+  if(addingAccount||qrActive)return;
   addingAccount=false;
   loginError='';
   if(!qrActive&&JSON.stringify([home?.me,home?.modules])!==JSON.stringify([h.me,h.modules]))panels.close();

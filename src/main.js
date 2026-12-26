@@ -171,7 +171,15 @@ function launch(e){
     clientId:process.env.BLASTO_CORE_CLIENT_ID||undefined,
     onChange:signedIn=>sessionChanged(signedIn),
     onSession:snapshot=>{
-      if(applying||!snapshot||!currentBaseUrl) return;
+      if(applying) return;
+      if(!snapshot){
+        if(currentAccountId){
+          try{accounts.remove(currentAccountId);}catch{/* Keep going if the shared store is unavailable. */}
+          currentAccountId=null;
+        }
+        return;
+      }
+      if(!currentBaseUrl) return;
       try{
         const saved=accounts.upsert({
           baseUrl:currentBaseUrl,coreUrl:snapshot.coreUrl,email:snapshot.email,subject:snapshot.subject,
@@ -207,10 +215,6 @@ function launch(e){
     if(!account) return {ok:false,code:'failed'};
     applying=true;
     try{
-      currentBaseUrl=allowedOrigin(account.baseUrl)||account.baseUrl;
-      origin=currentBaseUrl;
-      api.setOrigin(currentBaseUrl);
-      api.disconnect();
       let subject;
       try{
         if(account.tokens.idToken) subject=JSON.parse(Buffer.from(account.tokens.idToken.split('.')[1],'base64url')).sub;
@@ -221,6 +225,10 @@ function launch(e){
         subject:subject||(!account.email||identity!==account.email?identity:undefined),tokens:account.tokens
       });
       if(!restored.ok) return restored;
+      currentBaseUrl=allowedOrigin(account.baseUrl)||account.baseUrl;
+      origin=currentBaseUrl;
+      api.setOrigin(currentBaseUrl);
+      api.disconnect();
       currentAccountId=account.id;
       accounts.setActive(account.id);
       return {ok:true};
@@ -316,13 +324,23 @@ function launch(e){
     const trayBase=nativeImage.createFromPath(trayFile);
     const icon=count=>{
       if(!trayBase.isEmpty()&&!count) return trayBase;
+      if(!trayBase.isEmpty()){
+        const size=trayBase.getSize();
+        const bitmap=Buffer.from(trayBase.toBitmap());
+        const radius=Math.max(2,Math.round(Math.min(size.width,size.height)/6));
+        const cx=size.width-radius-1,cy=radius+1;
+        for(let y=0;y<size.height;y++) for(let x=0;x<size.width;x++){
+          if((x-cx)**2+(y-cy)**2<=radius**2) bitmap.writeUInt32LE(0xffea580c,(y*size.width+x)*4);
+        }
+        return nativeImage.createFromBitmap(bitmap,size);
+      }
       const bitmap=Buffer.alloc(16*16*4);
       for(let i=0;i<256;i++){
         const x=i%16,y=i>>4;
         if((x-7)**2+(y-8)**2<48) bitmap.writeUInt32LE(0xffec4899,i*4);
         if(count&&(x-12)**2+(y-3)**2<14) bitmap.writeUInt32LE(0xffea580c,i*4);
       }
-      return trayBase.isEmpty()?nativeImage.createFromBitmap(bitmap,{width:16,height:16}):trayBase;
+      return nativeImage.createFromBitmap(bitmap,{width:16,height:16});
     };
     tray=new Tray(icon(0));
     tray.on('click',()=>focus('home'));

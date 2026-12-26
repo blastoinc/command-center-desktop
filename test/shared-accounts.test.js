@@ -77,6 +77,31 @@ test('the shared store encrypts tokens, writes atomically and restores the activ
   assert.deepEqual(store.snapshot(),{schemaVersion:1,activeAccountId:null,accounts:[]});
 });
 
+test('reading the shared store does not retrigger the account watcher',async t=>{
+  const {store}=tempStore(t);
+  store.upsert({
+    baseUrl:'https://command.example',coreUrl:'https://core.example',email:'sam@example.com',
+    tokens:{accessToken:'access-1',refreshToken:'refresh-1',expiresAt:50}
+  });
+  let notes=0;
+  const stop=store.watch(()=>{notes++;});
+  t.after(stop);
+  store.snapshot();
+  store.active();
+  await new Promise(resolve=>setTimeout(resolve,200));
+  const afterRead=notes;
+  store.upsert({
+    baseUrl:'https://other.example',coreUrl:'https://core.example',email:'rita@example.com',
+    tokens:{accessToken:'access-2',refreshToken:'refresh-2',expiresAt:80}
+  });
+  await new Promise(resolve=>setTimeout(resolve,200));
+  assert.ok(notes>afterRead);
+  const settled=notes;
+  store.snapshot();
+  await new Promise(resolve=>setTimeout(resolve,200));
+  assert.equal(notes,settled);
+});
+
 test('AES-256-GCM tokens round-trip and reject a different key',()=>{
   const key=Buffer.alloc(32,7),other=Buffer.alloc(32,9);
   const token=encrypt('secret-token',key);

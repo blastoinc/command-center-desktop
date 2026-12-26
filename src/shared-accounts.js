@@ -105,16 +105,49 @@ function publicAccount(account) {
   };
 }
 
+function chmodIfNeeded(target, mode) {
+  try {
+    if ((fs.statSync(target).mode & 0o777) !== mode) fs.chmodSync(target, mode);
+  } catch { /* Windows does not apply POSIX modes. */ }
+}
+
 function writeAtomic(file, data, mode) {
   const tmp = file + '.' + process.pid + '.' + randomBytes(6).toString('hex') + '.tmp';
   fs.writeFileSync(tmp, data, {mode});
   fs.renameSync(tmp, file);
-  try { fs.chmodSync(file, mode); } catch { /* Windows does not apply POSIX modes. */ }
+  chmodIfNeeded(file, mode);
 }
 
 function ensureDir(directory) {
   fs.mkdirSync(directory, {recursive: true, mode: DIR_MODE});
-  try { fs.chmodSync(directory, DIR_MODE); } catch { /* Windows does not apply POSIX modes. */ }
+  chmodIfNeeded(directory, DIR_MODE);
+}
+
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function withLock(file, fn) {
+  const lock = file + '.lock';
+  ensureDir(path.dirname(file));
+  const started = Date.now();
+  for (;;) {
+    try {
+      const fd = fs.openSync(lock, 'wx');
+      try { return fn(); }
+      finally {
+        fs.closeSync(fd);
+        try { fs.unlinkSync(lock); } catch { /* The lock is already gone. */ }
+      }
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs > 5000) fs.unlinkSync(lock);
+      } catch { /* Another process released the lock. */ }
+      if (Date.now() - started > 8000) throw Error('locked');
+      sleep(20);
+    }
+  }
 }
 
 function loadKey(file) {
@@ -126,7 +159,7 @@ function loadKey(file) {
   }
   const key = fs.readFileSync(file);
   if (key.length !== 32) throw Error('invalid');
-  try { fs.chmodSync(file, FILE_MODE); } catch { /* Windows does not apply POSIX modes. */ }
+  chmodIfNeeded(file, FILE_MODE);
   return key;
 }
 
@@ -198,6 +231,10 @@ function createSharedAccounts(options = {}) {
     return store;
   }
 
+  function mutate(fn) {
+    return withLock(file, () => fn(load().store));
+  }
+
   function snapshot() {
     const {store} = load();
     return {
@@ -216,77 +253,83 @@ function createSharedAccounts(options = {}) {
     const baseUrl = normalizeBlastoUrl(entry.baseUrl);
     const identity = present(entry.email) ? entry.email : entry.subject;
     if (!baseUrl || !present(identity) || !present(entry.tokens?.accessToken)) throw Error('invalid');
-    const {store} = load();
-    const id = accountId(baseUrl, identity);
-    const stamp = now();
-    const previous = store.accounts.find(account => account.id === id);
-    const account = {
-      id,
-      baseUrl,
-      coreUrl: normalizeBlastoUrl(entry.coreUrl) || entry.coreUrl || '',
-      email: entry.email || '',
-      displayName: entry.displayName || '',
-      avatarUrl: entry.avatarUrl || '',
-      tokens: {
-        accessToken: entry.tokens.accessToken,
-        refreshToken: entry.tokens.refreshToken || '',
-        expiresAt: Number(entry.tokens.expiresAt) || 0,
-        ...(entry.tokens.idToken && {idToken: entry.tokens.idToken}),
-        ...(entry.tokens.sessionCookie && {sessionCookie: entry.tokens.sessionCookie})
-      },
-      addedAt: previous?.addedAt || stamp,
-      lastUsedAt: stamp
-    };
-    store.accounts = store.accounts.filter(item => item.id !== id).concat(account);
-    store.activeAccountId = id;
-    save(store);
-    return publicAccount(account);
+    return mutate(store => {
+      const id = accountId(baseUrl, identity);
+      const stamp = now();
+      const previous = store.accounts.find(account => account.id === id);
+      const account = {
+        id,
+        baseUrl,
+        coreUrl: normalizeBlastoUrl(entry.coreUrl) || entry.coreUrl || '',
+        email: entry.email || '',
+        displayName: entry.displayName || '',
+        avatarUrl: entry.avatarUrl || '',
+        tokens: {
+          accessToken: entry.tokens.accessToken,
+          refreshToken: entry.tokens.refreshToken || '',
+          expiresAt: Number(entry.tokens.expiresAt) || 0,
+          ...(entry.tokens.idToken && {idToken: entry.tokens.idToken}),
+          ...(entry.tokens.sessionCookie && {sessionCookie: entry.tokens.sessionCookie})
+        },
+        addedAt: previous?.addedAt || stamp,
+        lastUsedAt: stamp
+      };
+      store.accounts = store.accounts.filter(item => item.id !== id).concat(account);
+      store.activeAccountId = id;
+      save(store);
+      return publicAccount(account);
+    });
   }
 
   function updateTokens(id, tokens) {
-    const {store} = load();
-    const account = store.accounts.find(item => item.id === id);
-    if (!account) return null;
-    account.tokens = {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken || account.tokens.refreshToken || '',
-      expiresAt: Number(tokens.expiresAt) || 0,
-      ...(tokens.idToken && {idToken: tokens.idToken}),
-      ...(tokens.sessionCookie && {sessionCookie: tokens.sessionCookie})
-    };
-    account.lastUsedAt = now();
-    save(store);
-    return publicAccount(account);
+    return mutate(store => {
+      const account = store.accounts.find(item => item.id === id);
+      if (!account) return null;
+      account.tokens = {
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken || account.tokens.refreshToken || '',
+        expiresAt: Number(tokens.expiresAt) || 0,
+        ...(tokens.idToken && {idToken: tokens.idToken}),
+        ...(tokens.sessionCookie && {sessionCookie: tokens.sessionCookie})
+      };
+      account.lastUsedAt = now();
+      save(store);
+      return publicAccount(account);
+    });
   }
 
   function setActive(id) {
-    const {store} = load();
-    const account = store.accounts.find(item => item.id === id);
-    if (!account) return null;
-    account.lastUsedAt = now();
-    store.activeAccountId = id;
-    save(store);
-    return account;
+    return mutate(store => {
+      const account = store.accounts.find(item => item.id === id);
+      if (!account) return null;
+      account.lastUsedAt = now();
+      store.activeAccountId = id;
+      save(store);
+      return account;
+    });
   }
 
   function remove(id) {
-    const {store} = load();
-    store.accounts = store.accounts.filter(account => account.id !== id);
-    if (store.activeAccountId === id) {
-      store.activeAccountId = mostRecent(store.accounts)?.id ?? null;
-    }
-    save(store);
-    return store.activeAccountId;
+    return mutate(store => {
+      store.accounts = store.accounts.filter(account => account.id !== id);
+      if (store.activeAccountId === id) {
+        store.activeAccountId = mostRecent(store.accounts)?.id ?? null;
+      }
+      save(store);
+      return store.activeAccountId;
+    });
   }
 
   function clear() {
-    save(emptyStore());
+    return mutate(() => save(emptyStore()));
   }
 
   function watch(onChange) {
     ensureDir(path.dirname(file));
     let timer;
-    const notify = () => {
+    const names = new Set([path.basename(file), path.basename(keyFile)]);
+    const notify = (_event, filename) => {
+      if (filename && !names.has(String(filename))) return;
       clearTimeout(timer);
       timer = setTimeout(onChange, 50);
     };
