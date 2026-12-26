@@ -126,12 +126,32 @@
     const ordered=/^(\s*)(\d+)\.\s+(.*)$/.exec(line);
     if(ordered) return {indent:ordered[1].length,ordered:true,text:ordered[3]};
   }
+  function leadingIndent(line){
+    return (/^(\s*)/.exec(line)||['',''])[1].length;
+  }
+  function nextContentIndex(lines,i){
+    let j=i;
+    while(j<lines.length&&!lines[j].trim()) j++;
+    return j;
+  }
+  function continuesList(lines,i,indent,ordered){
+    const n=nextContentIndex(lines,i);
+    if(n>=lines.length) return false;
+    const item=listItem(lines[n]);
+    if(item) return item.indent>indent||(item.indent===indent&&item.ordered===ordered);
+    return leadingIndent(lines[n])>indent;
+  }
   function renderList(lines,start){
     const first=listItem(lines[start]);
     const tag=first.ordered?'ol':'ul';
     const items=[];
     let i=start;
     while(i<lines.length){
+      if(!lines[i].trim()){
+        if(!continuesList(lines,i+1,first.indent,first.ordered)) break;
+        i=nextContentIndex(lines,i+1);
+        continue;
+      }
       const item=listItem(lines[i]);
       if(!item||item.indent<first.indent) break;
       if(item.indent===first.indent&&item.ordered!==first.ordered) break;
@@ -142,8 +162,21 @@
         i=nested.next;
         continue;
       }
-      items.push('<li>'+renderInline(item.text)+'</li>');
+      const parts=[item.text];
       i++;
+      while(i<lines.length){
+        if(!lines[i].trim()){
+          if(!continuesList(lines,i+1,first.indent,first.ordered)) break;
+          const n=nextContentIndex(lines,i+1);
+          if(listItem(lines[n])) break;
+          i=n;
+          continue;
+        }
+        if(listItem(lines[i])||leadingIndent(lines[i])<=first.indent) break;
+        parts.push(lines[i].trim());
+        i++;
+      }
+      items.push('<li>'+renderInline(parts.join(' '))+'</li>');
     }
     return {html:'<'+tag+'>'+items.join('')+'</'+tag+'>',next:i};
   }
