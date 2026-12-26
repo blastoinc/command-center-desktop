@@ -235,6 +235,7 @@ async function startQrLogin(baseUrl,coreUrl,message){
   }
   try{localStorage.setItem('blastoUrl',baseUrl);}catch{}
   const started=await qr('sso','qrStart',{baseUrl,coreUrl}).catch(()=>({code:'failed'}));
+  if(started.code==='cancelled')return;
   if(!started.ok){
     loginError=t('sso_error_'+(started.code||'failed'));
     await renderLogin(true);
@@ -253,16 +254,7 @@ async function startQrLogin(baseUrl,coreUrl,message){
   cancel.type='button';
   card.append(refreshQr,cancel);
   queue.replaceChildren(card);
-  if(qrTimer)clearInterval(qrTimer);
-  qrTimer=setInterval(async()=>{
-    if(!qrActive)return;
-    if(!tick()){
-      await stopQr();
-      loginError=t('sso_error_timeout');
-      await renderLogin(true);
-      return;
-    }
-    const status=await qr('sso','qrPoll').catch(()=>({code:'failed'}));
+  watchQr(tick,()=>qr('sso','qrPoll').catch(()=>({code:'failed'})),async status=>{
     if(status.status==='pending')return;
     if(status.ok&&status.status==='approved'){
       haltQr();
@@ -275,11 +267,27 @@ async function startQrLogin(baseUrl,coreUrl,message){
     await stopQr();
     loginError=t('sso_error_'+(status.code||'failed'));
     await renderLogin(true);
+  });
+}
+// Polls one code at a time. A refreshed or cancelled code no longer decides what the screen shows.
+function watchQr(tick,ask,settle){
+  if(qrTimer)clearInterval(qrTimer);
+  let polling=false;
+  const timer=qrTimer=setInterval(async()=>{
+    if(!qrActive)return;
+    const live=tick();
+    if(polling)return;
+    polling=true;
+    const status=live?await ask():{ok:false,status:'expired',code:'timeout'};
+    if(qrTimer!==timer)return;
+    await settle(status);
+    polling=false;
   },1000);
 }
 async function showLinkQr(){
   haltQr();
   const started=await qr('accounts','qrLink').catch(()=>({code:'failed'}));
+  if(started.code==='cancelled')return;
   if(!started.ok){
     panels.panel(t('sso_linkDevice'),node('p',t('sso_error_'+(started.code||'failed'))));
     return;
@@ -293,19 +301,16 @@ async function showLinkQr(){
   refreshQr.type='button';
   box.append(refreshQr);
   panels.panel(t('sso_linkDevice'),box);
-  if(qrTimer)clearInterval(qrTimer);
-  qrTimer=setInterval(async()=>{
-    if(!qrActive)return;
-    if(!tick()){
-      await stopQr();
-      return;
-    }
-    const status=await qr('accounts','qrPoll').catch(()=>({status:'pending'}));
-    if(status.status==='linked'||status.status==='approved'){
+  watchQr(tick,()=>qr('accounts','qrPoll').catch(()=>({status:'pending'})),async status=>{
+    if(status.status==='expired')await stopQr();
+    else if(status.status==='linked'||status.status==='approved'){
       haltQr();
       panels.close();
     }
-  },1000);
+  });
+  // Closing the panel ends this code and lets the dashboard refresh again.
+  const timer=qrTimer;
+  panels.onDismiss(()=>{if(qrTimer===timer)void stopQr().then(refresh);});
 }
 async function renderLogin(retry){
   await stopQr();
@@ -356,7 +361,13 @@ async function renderLogin(retry){
     card.append(again);
   }
   if(addingAccount){
-    const cancel=node('button',t('cancel'),()=>{addingAccount=false;refresh();});
+    const cancel=node('button',t('cancel'),async()=>{
+      // A browser sign-in that is still open must not add the account later.
+      await sso('cancel').catch(()=>{});
+      addingAccount=false;
+      loginError='';
+      await refresh();
+    });
     cancel.className='btn btn-secondary';
     cancel.type='button';
     card.append(cancel);

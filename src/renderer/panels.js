@@ -2,6 +2,7 @@
 // Shared progressive disclosure controls for both browser and sandboxed desktop.
 globalThis.createPanels = function createPanels(root,call,refresh,getHome,translate) {
   const t=translate;
+  let dismissed;
   const can=permission=>getHome().me.permissions.includes(permission);
   function el(tag,text,attrs={}) {
     const node=Object.assign(document.createElement(tag),attrs);
@@ -20,12 +21,18 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
     return box;
   }
   function panel(title,...nodes) {
+    const done=dismissed;dismissed=undefined;done?.();
     root.hidden=false;
     root.replaceChildren(btn('close',close),el('h2',title),...nodes);
     root.scrollTop=0;
     root.querySelector('button')?.focus();
   }
-  function close(){root.hidden=true;root.replaceChildren();}
+  function close(){
+    root.hidden=true;root.replaceChildren();
+    const done=dismissed;dismissed=undefined;done?.();
+  }
+  // Runs once when the current panel closes or gives way to another one.
+  function onDismiss(callback){dismissed=callback;}
   function failed(){root.hidden=false;root.prepend(el('p',t('invalid'),{role:'alert'}));}
   function blocked(reply) {
     const message=t('trust_error_'+reply.code);
@@ -283,5 +290,5 @@ globalThis.createPanels = function createPanels(root,call,refresh,getHome,transl
     recognition.onerror=failed;
     recognition.start();
   }
-  return {trust,run,item,standards,roster,history,voice,close,failed,panel};
+  return {trust,run,item,standards,roster,history,voice,close,onDismiss,failed,panel};
 };

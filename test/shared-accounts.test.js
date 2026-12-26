@@ -18,6 +18,10 @@ function tempStore(t){
 
 test('Blasto URLs normalize bare hosts to HTTPS and allow loopback HTTP',()=>{
   assert.equal(normalizeBlastoUrl('command.example'),'https://command.example');
+  assert.equal(normalizeBlastoUrl('command.example:8443'),'https://command.example:8443');
+  assert.equal(normalizeBlastoUrl('command.example:8443/team'),'https://command.example:8443/team');
+  assert.equal(normalizeBlastoUrl('ftp://command.example'),undefined);
+  assert.equal(normalizeBlastoUrl('javascript:alert(1)'),undefined);
   assert.equal(normalizeBlastoUrl('https://command.example/'),'https://command.example');
   assert.equal(normalizeBlastoUrl('http://localhost:8787'),'http://localhost:8787');
   assert.equal(normalizeBlastoUrl('http://127.0.0.1:8787/'),'http://127.0.0.1:8787');

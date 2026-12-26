@@ -24,7 +24,8 @@ function normalizeBlastoUrl(value) {
   if (typeof value !== 'string') return;
   let text = value.trim();
   if (!text || /[\s\x00-\x1f\x7f\\]/.test(text)) return;
-  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(text)) text = 'https://' + text;
+  // In worker.example:8443 the part before the colon is a host, not a scheme.
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(text) || /^[a-zA-Z0-9.-]+:\d+(\/|$)/.test(text)) text = 'https://' + text;
   let url;
   try { url = new URL(text); } catch { return; }
   if (url.username || url.password || url.search || url.hash) return;

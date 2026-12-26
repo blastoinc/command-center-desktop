@@ -228,13 +228,15 @@ function launch(e){
     applying=true;
     try{
       let subject;
-      try{
-        if(account.tokens.idToken) subject=JSON.parse(Buffer.from(account.tokens.idToken.split('.')[1],'base64url')).sub;
-      }catch{/* Fall back to the stored identity when the ID token is absent. */}
+      for(const token of [account.tokens.idToken,account.tokens.accessToken])try{
+        subject||=JSON.parse(Buffer.from(token.split('.')[1],'base64url')).sub;
+      }catch{/* Fall back to the stored identity when no token is readable. */}
+      // Some Blasto apps save the email as the subject. Core never uses one as a subject.
+      if(account.subject!==account.email) subject||=account.subject;
       const identity=account.id.split('|').slice(1).join('|');
       const restored=await sso.restore({
         coreUrl:account.coreUrl,clientId:account.clientId,email:account.email,displayName:account.displayName,avatarUrl:account.avatarUrl,
-        subject:account.subject||subject||(!account.email||identity!==account.email?identity:undefined),tokens:account.tokens
+        subject:subject||(!account.email||identity!==account.email?identity:undefined),tokens:account.tokens
       },()=>useOrigin(allowedOrigin(account.baseUrl)||account.baseUrl));
       if(!restored.ok) return restored;
       currentAccountId=account.id;
@@ -299,7 +301,7 @@ function launch(e){
         if(!restored.ok) return restored;
         const saved=accounts.upsert({
           baseUrl,coreUrl:result.coreUrl,clientId:sso.snapshot()?.clientId,email:result.profile?.email,
-          subject:result.profile?.subject||result.profile?.email||'signed-in',
+          subject:result.profile?.subject||(result.profile?.email?undefined:'signed-in'),
           displayName:result.profile?.displayName,avatarUrl:result.profile?.avatarUrl,tokens:result.tokens
         });
         currentAccountId=saved.id;
@@ -400,7 +402,8 @@ function launch(e){
       if(api?.configured&&streamLocale)void api.switcher.refresh(streamLocale,true);
       void syncAccounts();
     });
-    stopWatch=accounts.watch(()=>{void syncAccounts();});
+    // Focus still brings in changes when the system cannot watch the folder.
+    try{stopWatch=accounts.watch(()=>{void syncAccounts();});}catch{/* Continue without live updates. */}
     await accountState.restore().catch(()=>{});
     const stream=async()=>{
       if(api.configured)try{

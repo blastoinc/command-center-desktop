@@ -70,7 +70,7 @@ function expiryOf(data, fallbackMs) {
 }
 
 function createQrLogin({fetchImpl = fetch, now = Date.now, clientId = contract.clientId} = {}) {
-  let pending;
+  let pending, turn = 0;
 
   async function request(coreUrl, path, {method = 'GET', body, token, pollToken} = {}) {
     const issuer = coreIssuer(coreUrl);
@@ -100,9 +100,16 @@ function createQrLogin({fetchImpl = fetch, now = Date.now, clientId = contract.c
 
   async function start({mode, coreUrl, baseUrl, token} = {}) {
     const issuer = coreIssuer(coreUrl);
-    const data = await request(issuer, '/api/auth/qr/create', {
-      method: 'POST', body: {mode}, token: mode === 'link' ? token : undefined
-    });
+    const ticket = ++turn;
+    pending = undefined;
+    let data;
+    try {
+      data = await request(issuer, '/api/auth/qr/create', {
+        method: 'POST', body: {mode}, token: mode === 'link' ? token : undefined
+      });
+    } catch (error) { if (ticket === turn) throw error; }
+    // A newer code or a cancel replaced this one while Core was creating it.
+    if (ticket !== turn) return {ok: false, code: 'cancelled'};
     const challengeId = first(data.challengeId, data.challenge_id, data.challenge);
     const pollToken = first(data.pollToken, data.poll_token);
     const code = first(data.code, data.linkCode, data.link_code, linkCode(data));
@@ -167,6 +174,7 @@ function createQrLogin({fetchImpl = fetch, now = Date.now, clientId = contract.c
   }
 
   function cancel() {
+    turn++;
     pending = undefined;
     return {ok: true};
   }

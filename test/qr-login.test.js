@@ -185,3 +185,23 @@ test('a late QR poll stays with the challenge that started it',async()=>{
   qr.cancel();
   assert.equal(qr.current(),null);
 });
+
+test('a QR code that was replaced or cancelled while Core made it is dropped',async()=>{
+  const waiting=[];
+  const qr=createQrLogin({fetchImpl:()=>new Promise((resolve,reject)=>waiting.push({
+    done:id=>resolve(Response.json({challengeId:id,pollToken:'poll-'+id,expiresIn:60})),fail:()=>reject(Error('offline'))}))});
+  const begin=()=>qr.start({mode:'approve',coreUrl:'https://core.example',baseUrl:'https://command.example'});
+  const first=begin(),second=begin(),third=begin();
+  waiting[2].done('chal-3');
+  assert.equal((await third).ok,true);
+  waiting[0].done('chal-1');
+  waiting[1].fail();
+  assert.deepEqual(await first,{ok:false,code:'cancelled'});
+  assert.deepEqual(await second,{ok:false,code:'cancelled'});
+  assert.match(qr.current().qr,/challenge=chal-3/);
+  const last=begin();
+  qr.cancel();
+  waiting[3].done('chal-4');
+  assert.deepEqual(await last,{ok:false,code:'cancelled'});
+  assert.equal(qr.current(),null);
+});

@@ -159,3 +159,19 @@ test('an account from a QR code signs out without an ID token',async t=>{
   assert.deepEqual(await control('accounts','signOutAll'),{ok:true});
   assert.equal(revoked().length,2);
 });
+
+test('the window opens when the system cannot watch the shared accounts',async t=>{
+  t.mock.method(fs,'watch',()=>{throw Object.assign(Error('full'),{code:'ENOSPC'});});
+  const {control}=await start(t);
+  assert.equal((await control('sso','status')).signedIn,true);
+});
+
+test('an account restores the subject from its token, never an email saved as one',async t=>{
+  const {control,store}=await start(t);
+  const save=(name,subject,accessToken)=>store.upsert({baseUrl:`https://${name}.example`,coreUrl:`https://core-${name}.example`,
+    email:name+'@example.com',subject,tokens:{accessToken,refreshToken:name+'-refresh',expiresAt:Date.now()-1000}}).id;
+  const id=save('two','two@example.com',idToken('https://core-two.example','two','command-center-desktop'));
+  assert.equal((await control('accounts','switch',{id})).ok,true);
+  await control('GET','/home');
+  assert.equal(store.active().tokens.accessToken,'two-token-2');
+});
