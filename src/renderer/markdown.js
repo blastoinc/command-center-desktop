@@ -210,7 +210,7 @@
     const header=splitRow(lines[start]);
     let i=start+2;
     const rows=[];
-    while(i<lines.length&&lines[i].includes('|')&&!isBlockStart([lines[i]],0)) rows.push(splitRow(lines[i++]));
+    while(i<lines.length&&lines[i].includes('|')&&!isBlockStart([lines[i]],0)&&!indentedCode(lines[i])) rows.push(splitRow(lines[i++]));
     const head='<thead><tr>'+header.map(cell=>'<th>'+renderInline(cell)+'</th>').join('')+'</tr></thead>';
     const body=rows.length?'<tbody>'+rows.map(row=>'<tr>'+header.map((_,n)=>'<td>'+renderInline(row[n]||'')+'</td>').join('')+'</tr>').join('')+'</tbody>':'';
     return {html:'<div class="table-wrap"><table>'+head+body+'</table></div>',next:i};
@@ -238,6 +238,28 @@
   }
   function leadingIndent(line){
     return (/^(\s*)/.exec(line)||['',''])[1].length;
+  }
+  // Four spaces, or a tab, start an indented code block. A paragraph already underway keeps those lines as text.
+  function indentedCode(line,minIndent=4){
+    return !!line.trim()&&(leadingIndent(line)>=minIndent||(minIndent<=4&&line[0]==='\t'));
+  }
+  function readIndentedCode(lines,i,minIndent=4){
+    const body=[];
+    while(i<lines.length){
+      if(!lines[i].trim()){
+        const n=nextContentIndex(lines,i);
+        if(n<lines.length&&indentedCode(lines[n],minIndent)){
+          while(i<n){body.push('');i++;}
+          continue;
+        }
+        break;
+      }
+      if(!indentedCode(lines[i],minIndent)) break;
+      body.push(lines[i][0]==='\t'&&minIndent<=4?lines[i].slice(1):stripIndent(lines[i],minIndent));
+      i++;
+    }
+    while(body.length&&!body[body.length-1].trim()) body.pop();
+    return {html:'<pre><code>'+escapeHtml(body.join('\n'))+'</code></pre>',next:i};
   }
   function nextContentIndex(lines,i){
     let j=i;
@@ -287,6 +309,7 @@
       }
       const chunks=[];
       const parts=[item.text];
+      const contentIndent=lines[i].length-item.text.length;
       const flushText=()=>{
         if(!parts.length) return;
         chunks.push(renderInline(joinLines(parts)));
@@ -295,7 +318,7 @@
       // Code can open right after the marker.
       const opened=fenceOpen(item.text);
       if(opened){
-        const code=readFence(lines,i+1,{...opened,indent:lines[i].length-item.text.length},Infinity,first.indent);
+        const code=readFence(lines,i+1,{...opened,indent:contentIndent},Infinity,first.indent);
         parts.length=0;
         chunks.push(code.html);
         i=code.next;
@@ -306,6 +329,12 @@
           const n=nextContentIndex(lines,i+1);
           if(listItem(lines[n])) break;
           i=n;
+          if(indentedCode(lines[i],contentIndent+4)){
+            flushText();
+            const code=readIndentedCode(lines,i,contentIndent+4);
+            chunks.push(code.html);
+            i=code.next;
+          }
           continue;
         }
         if(listItem(lines[i])||leadingIndent(lines[i])<=first.indent) break;
@@ -364,6 +393,12 @@
         const table=renderTable(lines,i);
         html.push(table.html);
         i=table.next;
+        continue;
+      }
+      if(indentedCode(line)){
+        const code=readIndentedCode(lines,i);
+        html.push(code.html);
+        i=code.next;
         continue;
       }
       if(listItem(line)){

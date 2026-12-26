@@ -337,3 +337,11 @@ test('Code left open in a list item ends with the item',()=>{
 test('Marks inside a link do not close emphasis around it',()=>{
   assert.match(renderMarkdown('_Get [build](https://e.test/release_) here_'),/^<p><em>Get <a href="https:\/\/e\.test\/release_"[^>]*>build<\/a> here<\/em><\/p>$/)
 })
+
+test('Four-space indented code keeps its lines',()=>{
+  assert.equal(renderMarkdown('Run:\n\n    npm ci\n    npm test'),'<p>Run:</p><pre><code>npm ci\nnpm test</code></pre>')
+  assert.equal(renderMarkdown('    a\n      b\n\n    c\nDone'),'<pre><code>a\n  b\n\nc</code></pre><p>Done</p>')
+  assert.equal(renderMarkdown('text\n    still text'),'<p>text still text</p>')
+  assert.equal(renderMarkdown('- Run:\n\n      npm ci\n      npm test\n- Next'),'<ul><li>Run:<pre><code>npm ci\nnpm test</code></pre></li><li>Next</li></ul>')
+  assert.equal(renderMarkdown('    <script>alert(1)</script>'),'<pre><code>&lt;script&gt;alert(1)&lt;/script&gt;</code></pre>')
+})
