@@ -118,6 +118,8 @@ test('the signed-out screen keeps a semantic form and QR actions',()=>{
   assert.match(app,/sso_qrSignIn/);
   assert.match(app,/sso_linkDevice/);
   assert.match(app,/if\(addingAccount\|\|qrActive\)return/);
+  // Cancelling a code while adding an account returns to the form instead of leaving a dead code on screen.
+  assert.match(app,/await stopQr\(\);\n[^\n]*\n    if\(addingAccount\)await renderLogin\(\);\n    else await refresh\(\);/);
   assert.match(app,/sso\('cancel'\)/);
   assert.match(app,/panels\.onDismiss\(\(\)=>\{if\(qrTimer===timer\)void stopQr\(\)/);
   assert.match(app,/if\(switched\?\.ok\)panels\.close\(\)/);

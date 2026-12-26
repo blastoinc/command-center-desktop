@@ -256,7 +256,12 @@ async function startQrLogin(baseUrl,coreUrl,message){
   const refreshQr=node('button',t('sso_qrRefresh'),()=>startQrLogin(baseUrl,coreUrl,message));
   refreshQr.className='btn btn-secondary';
   refreshQr.type='button';
-  const cancel=node('button',t('cancel'),()=>{void stopQr().then(refresh);});
+  const cancel=node('button',t('cancel'),async()=>{
+    await stopQr();
+    // Refresh leaves the screen alone while an account is being added, so go back to its form.
+    if(addingAccount)await renderLogin();
+    else await refresh();
+  });
   cancel.className='btn btn-secondary';
   cancel.type='button';
   card.append(refreshQr,cancel);
