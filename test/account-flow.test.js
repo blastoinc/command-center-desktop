@@ -12,7 +12,7 @@ const anything=()=>new Proxy(function(){},{get:(_,key)=>key==='then'?undefined:a
 const idToken=(core,sub,aud='command-center-desktop')=>['e30',Buffer.from(JSON.stringify({iss:core,aud,sub,exp:Date.now()/1000+300})).toString('base64url'),'x'].join('.');
 
 // Runs the real main process with a stand-in for Electron and for the servers.
-async function start(t,{down=[],expired=false}={}){
+async function start(t,{down=[],expired=false,hold}={}){
   const clients={'one-refresh':'pulse-desktop','two-refresh':'command-center-desktop'};
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cc-flow-'));
   const file=path.join(dir,'shared-accounts.json');
@@ -31,6 +31,7 @@ async function start(t,{down=[],expired=false}={}){
     if(down.includes(url.host)&&url.pathname==='/logout')throw Error('down');
     if(url.pathname==='/.well-known/openid-configuration'){
       const core=url.origin;
+      if(hold?.host===url.host) await new Promise(resolve=>{hold.release=resolve;});
       return Response.json({issuer:core,authorization_endpoint:core+'/authorize',token_endpoint:core+'/token',
         end_session_endpoint:core+'/logout',userinfo_endpoint:core+'/userinfo',jwks_uri:core+'/jwks'});
     }
@@ -163,6 +164,28 @@ test('an account from a QR code signs out without an ID token',async t=>{
 test('the window opens when the system cannot watch the shared accounts',async t=>{
   t.mock.method(fs,'watch',()=>{throw Object.assign(Error('full'),{code:'ENOSPC'});});
   const {control}=await start(t);
+  assert.equal((await control('sso','status')).signedIn,true);
+});
+
+test('an invalid Blasto URL does not sign in against the current Worker',async t=>{
+  const {control,store,calls}=await start(t);
+  assert.deepEqual(await control('sso','signIn',{baseUrl:'http://worker.example',coreUrl:'https://core-one.example'}),{ok:false,code:'invalid_url'});
+  await control('GET','/home');
+  assert.equal(calls.filter(({url})=>url.pathname==='/api/home').at(-1).url.host,'one.example');
+  assert.equal(store.active().email,'one@example.com');
+});
+
+test('cancelling QR sign-in during restore keeps the current account',async t=>{
+  const hold={host:'core-three.example'};
+  const {control,store}=await start(t,{hold});
+  await control('sso','qrStart',{baseUrl:'three.example',coreUrl:'https://core-three.example'});
+  const poll=control('sso','qrPoll');
+  for(let i=0;i<200&&!hold.release;i++) await new Promise(resolve=>setTimeout(resolve,10));
+  assert.ok(hold.release);
+  await control('sso','qrCancel');
+  hold.release();
+  assert.deepEqual(await poll,{ok:false,code:'cancelled'});
+  assert.equal(store.active().email,'one@example.com');
   assert.equal((await control('sso','status')).signedIn,true);
 });
 

@@ -1,7 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s);
 const {request,sso,onNavigate,theme,accounts,qr}=window.center;
-let locale=localStorage.getItem('locale'),settings,home,sequence=0,themeReady=false,loginError='',addingAccount=false,qrActive=false,qrTimer=0;
+let locale=localStorage.getItem('locale'),settings,home,sequence=0,themeReady=false,loginError='',addingAccount=false,qrActive=false,qrTimer=0,shownAccount;
 const t=key=>settings?.labels[key]??key;
 const kit=()=>window.BlastoUI;
 const renderApps=createAppSwitcher($('#switcher'),t,window.center);
@@ -88,6 +88,10 @@ async function renderAccountSwitcher(){
   const state=await accounts?.('status').catch(()=>({accounts:[]}))||{accounts:[]};
   const signedIn=Boolean(home)||state.accounts.length>0&&!addingAccount;
   const active=state.accounts.find(account=>account.id===state.activeAccountId)||state.accounts[0];
+  // Panels keep the previous Worker's records. Close them when the open account changes.
+  if(shownAccount&&state.activeAccountId&&shownAccount!==state.activeAccountId)panels.close();
+  if(state.activeAccountId)shownAccount=state.activeAccountId;
+  else if(!signedIn)shownAccount=undefined;
   root.hidden=!signedIn||!active;
   if(root.hidden){closeAccountMenu();return state;}
   button.replaceChildren(avatarNode(active));
@@ -124,7 +128,8 @@ function fillAccountMenu(state,active){
     row.append(avatarNode(account),node('span',account.displayName||account.email),node('small',hostOf(account.baseUrl)));
     row.onclick=async()=>{
       closeAccountMenu();
-      await accounts('switch',account.id);
+      const switched=await accounts('switch',account.id);
+      if(switched?.ok)panels.close();
       addingAccount=false;
       await refresh();
     };

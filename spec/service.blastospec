@@ -57,7 +57,7 @@
     "surface": "desktop",
     "redirectUri": "http://127.0.0.1:{port}/auth/callback",
     "loginScreen": "Signed-out card asks for one self-hosted Blasto URL, remembers the last value, and starts Sign in with Blasto Core. Sign in with QR code uses the Core QR protocol. Secondary Core URL stays under More options. Retry appears only after a connection or sign-in error.",
-    "selfHosted": "Never default or fall back to a hosted Blasto URL. Bare hostnames, including host:port, become HTTPS. HTTP is allowed only for localhost and 127.0.0.1. Localhost HTTP for the switcher and workspace links follows the selected Worker.",
+    "selfHosted": "Never default or fall back to a hosted Blasto URL. Bare hostnames, including host:port, become HTTPS. HTTP is allowed only for localhost and 127.0.0.1. Localhost HTTP for the switcher and workspace links follows the selected Worker. An invalid Blasto URL is rejected before browser sign-in.",
     "qr": {
       "version": 1,
       "create": "POST /api/auth/qr/create",
@@ -66,7 +66,7 @@
       "client": "The status request sends clientId, so Core issues tokens for Command Center. A link code comes from the qrUri that Core returns. An account without an ID token signs out at POST /revoke.",
       "approve": "blasto://qr-login?v=1&core=<encodedCoreUrl>&mode=approve&challenge=<challengeId>",
       "link": "blasto://qr-login?v=1&core=<encodedCoreUrl>&mode=link&code=<code>",
-      "login": "The signed-out card can start Sign in with QR code. Approval signs in and saves the shared account. A poll applies only to the challenge that started it. Cancel during Worker discovery does not open the browser or create a QR challenge.",
+      "login": "The signed-out card can start Sign in with QR code. Approval signs in and saves the shared account. A poll applies only to the challenge that started it. Cancel during Worker discovery does not open the browser or create a QR challenge. Cancel during the session restore after approval does not sign in or save that account.",
       "device": "The account menu can link a mobile device with a QR code, countdown, and refresh."
     },
     "passwordManager": "Sign in with Blasto Core opens the entered self-hosted Core URL in the system browser so password managers match that origin. Any username and password form uses method post, username and current-password autocomplete, and a submit button."
@@ -83,7 +83,7 @@
     "fileMode": "0600",
     "encryption": "AES-256-GCM enc:v1:<iv_b64>:<tag_b64>:<ciphertext_b64>",
     "restore": "On launch, window focus, and shared file changes, restore activeAccountId or the most recently used account.",
-    "switcher": "Top-right avatar menu switches accounts, links a mobile device with a QR code, adds another account, signs out, and signs out of all accounts when two or more are saved.",
+    "switcher": "Top-right avatar menu switches accounts, links a mobile device with a QR code, adds another account, signs out, and signs out of all accounts when two or more are saved. Switching accounts closes open panels from the previous Worker.",
     "origin": "The Worker address changes only together with its session. Adding an account never sends the current token to the new address.",
     "client": "Each account keeps the clientId that received its tokens. Core renews a token only for that client. Fields saved by other Blasto apps are kept. A rejected stale refresh grant adopts newer shared tokens, with the client that owns them, instead of removing the account. A renewal never undoes an account switch made in another app.",
     "subject": "Each account keeps the Core subject even when the ID token is absent.",

@@ -39,7 +39,14 @@ function iconPath(name,packaged,resourcesPath){
 }
 function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()=>{},defaultLocale='en',
   accounts,connect,accountState,qr}){
-  let locale=defaultLocale,principal,signInTurn=0;
+  let locale=defaultLocale,principal,signInTurn=0,qrTicket=0;
+  function stopSignIn(){
+    signInTurn++;
+    qrTicket=0;
+    sso.cancel();
+    if(accountState?.cancelQr) accountState.cancelQr();
+    else qr?.cancel();
+  }
   async function coreOrigin(){
     if(sso?.active){
       const credentials=await sso.credentials().catch(()=>null);
@@ -76,8 +83,10 @@ function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()
         }
         case 'signIn':{
           const ticket=++signInTurn;
-          const baseUrl=normalizeBlastoUrl(body.baseUrl);
-          if(connect&&baseUrl){
+          if(connect){
+            const baseUrl=normalizeBlastoUrl(body.baseUrl);
+            // A self-hosted sign-in must name a valid Worker. Do not keep the previous one.
+            if(!baseUrl) return {ok:false,code:'invalid_url'};
             const ready=await connect(baseUrl,body.coreUrl);
             // Cancel during Worker discovery must not open the browser afterwards.
             if(ticket!==signInTurn) return {ok:false,code:'cancelled'};
@@ -87,7 +96,7 @@ function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()
           return sso.signIn(body.coreUrl,languages[locale].sso_return);
         }
         case 'signOut': return sso.signOut();
-        case 'cancel': signInTurn++;sso.cancel();qr?.cancel();return {ok:true};
+        case 'cancel': stopSignIn();return {ok:true};
         case 'qrStart':{
           if(!qr||!connect) return {ok:false,code:'failed'};
           const ticket=++signInTurn;
@@ -96,19 +105,29 @@ function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()
           const ready=await connect(baseUrl,body.coreUrl);
           if(ticket!==signInTurn) return {ok:false,code:'cancelled'};
           if(!ready.ok) return ready;
-          try{return await qr.start({mode:'approve',coreUrl:ready.coreUrl,baseUrl});}
-          catch{return {ok:false,code:'failed'};}
+          try{
+            const started=await qr.start({mode:'approve',coreUrl:ready.coreUrl,baseUrl});
+            if(ticket!==signInTurn){qr.cancel();return {ok:false,code:'cancelled'};}
+            qrTicket=ticket;
+            return started;
+          }catch{return {ok:false,code:'failed'};}
         }
         case 'qrPoll':{
           if(!qr) return {ok:false,code:'failed'};
+          const ticket=qrTicket;
           try{
             const result=await qr.poll();
-            if(result.status==='approved') return accountState.completeQr(result);
+            if(result.status==='approved'){
+              if(!ticket||ticket!==signInTurn) return {ok:false,code:'cancelled'};
+              const completed=await accountState.completeQr(result);
+              if(ticket!==signInTurn) return {ok:false,code:'cancelled'};
+              return completed;
+            }
             const {tokens,profile,...safe}=result;
             return safe;
           }catch{return {ok:false,code:'failed'};}
         }
-        case 'qrCancel': signInTurn++;qr?.cancel();return {ok:true};
+        case 'qrCancel': stopSignIn();return {ok:true};
         default: throw Error();
       }
     }
@@ -179,7 +198,7 @@ function launch(e){
   let sessionChanged=()=>{};
   const accounts=createSharedAccounts();
   const qr=createQrLogin({clientId:process.env.BLASTO_CORE_CLIENT_ID||undefined});
-  let currentBaseUrl=origin,currentAccountId=null,applying=false;
+  let currentBaseUrl=origin,currentAccountId=null,applying=false,qrEpoch=0;
   const sharedTokens=current=>{
     // Restore updates the session before currentAccountId, so skip adoption until that account is current.
     if(applying||!currentAccountId) return;
@@ -263,6 +282,16 @@ function launch(e){
       return {ok:true};
     }finally{applying=false;}
   }
+  async function abandonQr(previousId){
+    const prior=previousId&&accounts.load().store.accounts.find(account=>account.id===previousId);
+    if(prior){
+      await applyAccount(prior);
+      return {ok:false,code:'cancelled'};
+    }
+    currentAccountId=null;
+    sso.clearLocal();
+    return {ok:false,code:'cancelled'};
+  }
   const accountState=Object.assign(()=>({baseUrl:currentBaseUrl,coreUrl:sso.snapshot()?.coreUrl||coreUrl,id:currentAccountId}),{
     async restore(){
       const account=accounts.active();
@@ -308,21 +337,32 @@ function launch(e){
       const [result,...ended]=await Promise.all([ending,...others.map(account=>sso.endSession(account))]);
       return result.ok&&!ended.every(Boolean)?{ok:false,code:'sign_out'}:result;
     },
+    cancelQr(){
+      qrEpoch++;
+      sso.cancel();
+      qr.cancel();
+    },
     async completeQr(result){
       const baseUrl=allowedOrigin(result?.baseUrl);
       if(!result?.tokens?.accessToken||!baseUrl) return {ok:false,code:'failed'};
+      const epoch=qrEpoch,previousId=currentAccountId;
       applying=true;
       try{
         const restored=await sso.restore({
           coreUrl:result.coreUrl,email:result.profile?.email,displayName:result.profile?.displayName,
           avatarUrl:result.profile?.avatarUrl,subject:result.profile?.subject,tokens:result.tokens
         },()=>useOrigin(baseUrl));
+        if(epoch!==qrEpoch) return abandonQr(previousId);
         if(!restored.ok) return restored;
         const saved=accounts.upsert({
           baseUrl,coreUrl:result.coreUrl,clientId:sso.snapshot()?.clientId,email:result.profile?.email,
           subject:result.profile?.subject||(result.profile?.email?undefined:'signed-in'),
           displayName:result.profile?.displayName,avatarUrl:result.profile?.avatarUrl,tokens:result.tokens
         });
+        if(epoch!==qrEpoch){
+          try{accounts.remove(saved.id);}catch{/* Keep the previous account if the store cannot drop the cancelled one. */}
+          return abandonQr(previousId);
+        }
         currentAccountId=saved.id;
         return {ok:true,status:'approved'};
       }catch{return {ok:false,code:'failed'};}

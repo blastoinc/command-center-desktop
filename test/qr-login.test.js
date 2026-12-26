@@ -120,6 +120,7 @@ test('the signed-out screen keeps a semantic form and QR actions',()=>{
   assert.match(app,/if\(addingAccount\|\|qrActive\)return/);
   assert.match(app,/sso\('cancel'\)/);
   assert.match(app,/panels\.onDismiss\(\(\)=>\{if\(qrTimer===timer\)void stopQr\(\)/);
+  assert.match(app,/if\(switched\?\.ok\)panels\.close\(\)/);
   assert.doesNotMatch(app,/value:state\.coreUrl/);
   assert.doesNotMatch(app,/autocomplete=['"]off['"]/);
   assert.match(preload,/qr:/);

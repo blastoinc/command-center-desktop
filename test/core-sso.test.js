@@ -274,7 +274,47 @@ test('cancel during Worker discovery does not start browser or QR sign-in', asyn
   await handle('sso', 'qrCancel');
   release();
   assert.deepEqual(await qr, {ok: false, code: 'cancelled'});
-  assert.deepEqual(started, ['cancel', 'qrCancel', 'qrCancel']);
+  assert.deepEqual(started, ['cancel', 'qrCancel', 'cancel', 'qrCancel']);
+});
+
+test('an invalid Blasto URL is rejected before browser sign-in', async () => {
+  const started = [];
+  const handle = bridge({
+    request: async () => ({}),
+    sso: {
+      signedIn: true,
+      signIn: async () => { started.push('signIn'); return {ok: true}; },
+      cancel() {}
+    },
+    connect: async () => { started.push('connect'); return {ok: true, coreUrl: core}; }
+  });
+  assert.deepEqual(await handle('sso', 'signIn', {baseUrl: 'http://worker.example', coreUrl: core}), {ok: false, code: 'invalid_url'});
+  assert.deepEqual(started, []);
+});
+
+test('cancel during QR session restore does not keep the approved account', async () => {
+  let release;
+  const handle = bridge({
+    request: async () => ({}),
+    sso: {signedIn: true, signIn: async () => ({ok: true}), cancel() {}},
+    connect: async () => ({ok: true, coreUrl: core}),
+    qr: {
+      start: async () => ({ok: true}),
+      poll: async () => ({status: 'approved', tokens: {accessToken: 'qr-token'}, baseUrl: 'https://command.example'}),
+      cancel() {}
+    },
+    accountState: Object.assign(() => ({}), {
+      completeQr: () => new Promise(resolve => { release = () => resolve({ok: true, status: 'approved'}); }),
+      cancelQr() {},
+      startQrLink: async () => ({ok: false, code: 'failed'})
+    })
+  });
+  assert.equal((await handle('sso', 'qrStart', {baseUrl: 'command.example'})).ok, true);
+  const poll = handle('sso', 'qrPoll');
+  for (let i = 0; i < 50 && !release; i++) await new Promise(resolve => setImmediate(resolve));
+  await handle('sso', 'qrCancel');
+  release();
+  assert.deepEqual(await poll, {ok: false, code: 'cancelled'});
 });
 
 test('a stale refresh grant adopts tokens another app already saved', async () => {
