@@ -353,7 +353,7 @@ test('A list item can hold paragraphs, headings, quotes and tables',()=>{
 
 test('Text on the line after a list item belongs to it',()=>{
   assert.equal(renderMarkdown('- a\nb\n- c\n\nd'),'<ul><li>a b</li><li>c</li></ul><p>d</p>')
-  assert.equal(renderMarkdown('    1. a\n    b'),'<ol><li>a b</li></ol>')
+  assert.equal(renderMarkdown('  1. a\n  b'),'<ol><li>a b</li></ol>')
   assert.equal(renderMarkdown('- a\n# H'),'<ul><li>a</li></ul><h1>H</h1>')
 })
 
@@ -363,4 +363,19 @@ test('Four-space indented code keeps its lines',()=>{
   assert.equal(renderMarkdown('text\n    still text'),'<p>text still text</p>')
   assert.equal(renderMarkdown('- Run:\n\n      npm ci\n      npm test\n- Next'),'<ul><li>Run:<pre><code>npm ci\nnpm test</code></pre></li><li>Next</li></ul>')
   assert.equal(renderMarkdown('    <script>alert(1)</script>'),'<pre><code>&lt;script&gt;alert(1)&lt;/script&gt;</code></pre>')
+})
+
+test('Indented lines that look like a list are code after a blank line',()=>{
+  assert.equal(renderMarkdown('    - first\n    - second'),'<pre><code>- first\n- second</code></pre>')
+  assert.equal(renderMarkdown('- a\n\n      1. x\n- b'),'<ul><li>a<pre><code>1. x</code></pre></li><li>b</li></ul>')
+  assert.equal(renderMarkdown('Steps:\n    - a\n    - b'),'<p>Steps:</p><ul><li>a</li><li>b</li></ul>')
+  assert.equal(renderMarkdown('- a\n\n    - b\n\n        - c'),'<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li></ul>')
+})
+
+test('A slightly indented marker starts the next item',()=>{
+  assert.equal(renderMarkdown('1. First\n 1. Second\n1. Third'),'<ol><li>First</li><li>Second</li><li>Third</li></ol>')
+  assert.equal(renderMarkdown('  - a\n - b\n\n- c'),'<ul><li>a</li><li>b</li><li>c</li></ul>')
+  assert.equal(renderMarkdown('1. a\n   - x\n  2. b\n3. c'),'<ol><li>a<ul><li>x</li></ul></li><li>b</li><li>c</li></ol>')
+  assert.equal(renderMarkdown('1. a\n  - b\n2. c'),'<ol><li>a<ul><li>b</li></ul></li><li>c</li></ol>')
+  assert.equal(renderMarkdown('- a\n\t- b\n- c'),'<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>')
 })

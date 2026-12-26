@@ -244,11 +244,11 @@
     while(j<lines.length&&!lines[j].trim()) j++;
     return j;
   }
-  function continuesList(lines,i,indent,ordered){
+  function continuesList(lines,i,indent,ordered,floor){
     const n=nextContentIndex(lines,i);
     if(n>=lines.length) return false;
     const item=listItem(lines[n]);
-    if(item) return item.indent>indent||(item.indent===indent&&item.ordered===ordered);
+    if(item) return item.indent>indent||(item.indent>=floor&&item.ordered===ordered);
     return leadingIndent(lines[n])>indent;
   }
   // Reads a code block from the line after its fence. The fence's own indentation is not part of the code.
@@ -277,23 +277,27 @@
     const lead=/^\s*/.exec(line)[0];
     return lead.replace(/\t/g,'    ').slice(size)+line.slice(lead.length);
   }
-  function renderList(lines,start,depth=0){
+  function renderList(lines,start,depth=0,floor=0){
     const first=listItem(lines[start]);
     const open=first.ordered?(first.start!==1?'<ol start="'+first.start+'">':'<ol>'):'<ul>';
     const close=first.ordered?'</ol>':'</ul>';
     const items=[];
     let i=start;
+    // Where the current item's marker and text start. Markers left of `floor` belong to an outer list.
+    let indent=first.indent;
+    let textColumn=Infinity;
     while(i<lines.length){
       if(!lines[i].trim()){
-        if(!continuesList(lines,i+1,first.indent,first.ordered)) break;
+        if(!continuesList(lines,i+1,indent,first.ordered,floor)) break;
         i=nextContentIndex(lines,i+1);
         continue;
       }
       const item=listItem(lines[i]);
-      if(!item||item.indent<first.indent) break;
-      if(item.indent===first.indent&&item.ordered!==first.ordered) break;
-      if(item.indent>first.indent){
-        const nested=renderList(lines,i,depth);
+      if(!item||item.indent<floor) break;
+      // A marker of the same kind left of the item's text starts the next item, not a list inside this one.
+      if(item.ordered!==first.ordered||item.indent>=textColumn){
+        if(item.indent<=indent) break;
+        const nested=renderList(lines,i,depth,Math.min(textColumn,item.indent));
         if(items.length) items[items.length-1]=items[items.length-1].replace(/<\/li>$/,'')+nested.html+'</li>';
         else items.push('<li>'+nested.html+'</li>');
         i=nested.next;
@@ -307,30 +311,32 @@
         parts.length=0;
       };
       const width=lines[i].length-item.text.length;
+      indent=item.indent;
+      textColumn=indent+lines[i].trimStart().length-item.text.length;
       // Code can open right after the marker.
       const opened=fenceOpen(item.text);
       if(opened){
-        const code=readFence(lines,i+1,{...opened,indent:width},Infinity,first.indent);
+        const code=readFence(lines,i+1,{...opened,indent:width},Infinity,indent);
         parts.length=0;
         chunks.push(code.html);
         i=code.next;
       }else i++;
       while(i<lines.length){
         if(!lines[i].trim()){
-          if(!continuesList(lines,i+1,first.indent,first.ordered)) break;
+          if(!continuesList(lines,i+1,indent,first.ordered,floor)) break;
           const n=nextContentIndex(lines,i+1);
-          if(listItem(lines[n])) break;
+          if(listItem(lines[n])&&leadingIndent(lines[n])<textColumn+4) break;
           i=n;
           if(depth<MAX_QUOTES&&!fenceOpen(lines[i])){
             flushText();
-            const rest=readItemBlocks(lines,i,first.indent,width,depth);
+            const rest=readItemBlocks(lines,i,indent,textColumn,depth);
             chunks.push(rest.html);
             i=rest.next;
           }
           continue;
         }
         if(listItem(lines[i])) break;
-        if(leadingIndent(lines[i])<=first.indent){
+        if(leadingIndent(lines[i])<=indent){
           // Text on the very next line still belongs to the item.
           if(!parts.length||isBlockStart(lines,i)) break;
           parts.push(lines[i++]);
@@ -339,7 +345,7 @@
         const fence=fenceOpen(lines[i]);
         if(fence){
           flushText();
-          const code=readFence(lines,i+1,fence,Infinity,first.indent);
+          const code=readFence(lines,i+1,fence,Infinity,indent);
           chunks.push(code.html);
           i=code.next;
           continue;
@@ -347,7 +353,7 @@
         const inner=lines.slice(i,i+2).map(line=>dropIndent(line,leadingIndent(lines[i])));
         if(depth<MAX_QUOTES&&isBlockStart(inner,0)){
           flushText();
-          const rest=readItemBlocks(lines,i,first.indent,leadingIndent(lines[i]),depth);
+          const rest=readItemBlocks(lines,i,indent,leadingIndent(lines[i]),depth);
           chunks.push(rest.html);
           i=rest.next;
           continue;
@@ -374,6 +380,14 @@
     while(i<lines.length){
       const line=lines[i];
       if(!line.trim()){i++;continue;}
+      // Four spaces or a tab before text make it code, unless it continues a paragraph.
+      if(leadingIndent(line)>=4&&!(lines[i-1]?.trim()&&html[html.length-1]?.startsWith('<p>'))){
+        const body=[];
+        while(i<lines.length&&(!lines[i].trim()||leadingIndent(lines[i])>=4)) body.push(dropIndent(lines[i++],4));
+        while(!body[body.length-1].trim()){body.pop();i--;}
+        html.push('<pre><code>'+escapeHtml(body.join('\n'))+'</code></pre>');
+        continue;
+      }
       const openFence=fenceOpen(line);
       // Up to three spaces before a block do not change what it is.
       if(openFence&&openFence.indent<=3){
@@ -405,14 +419,6 @@
         const list=renderList(lines,i,depth);
         html.push(list.html);
         i=list.next;
-        continue;
-      }
-      // Four spaces or a tab before text make it code, unless it continues a paragraph.
-      if(leadingIndent(line)>=4){
-        const body=[];
-        while(i<lines.length&&(!lines[i].trim()||leadingIndent(lines[i])>=4)) body.push(dropIndent(lines[i++],4));
-        while(!body[body.length-1].trim()){body.pop();i--;}
-        html.push('<pre><code>'+escapeHtml(body.join('\n'))+'</code></pre>');
         continue;
       }
       const para=[line];
