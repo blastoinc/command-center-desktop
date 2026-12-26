@@ -103,5 +103,9 @@
     "fallback": "Without Core, or when Core does not confirm, synced is false and the device cache keeps the choice.",
     "kit": {"source":"blastoinc/branding/ui","version":"2.0.0","path":"src/renderer/brand"}
   },
-  "capabilities":["cross-app-switcher","calm-home","attention","sse","desk-handoff","adaptive-entitlements","audit","undo","help-assistant","core-sso","trust_guardrails","theme"]
+  "markdown": {
+    "surfaces": ["chief of staff replies","history","help"],
+    "safe": "Escape raw HTML first. Render headings, emphasis, lists, quotes, code, tables and http, https or mailto links."
+  },
+  "capabilities":["cross-app-switcher","calm-home","attention","sse","desk-handoff","adaptive-entitlements","audit","undo","help-assistant","core-sso","trust_guardrails","theme","markdown"]
 }

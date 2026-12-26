@@ -10,7 +10,7 @@
   "type": "commonjs",
   "engines": { "node": "22.x" },
   "scripts": {
-    "lint:syntax": "node --check src/main.js && node --check src/theme.js && node --check src/api-client.js && node --check src/switcher.js && node --check src/renderer/switcher.js && node --check src/renderer/theme-head.js && node --check src/renderer/brand/blasto-ui.js && node --check src/core-sso.js && node --check src/packaged.js && node --check src/preload.js && node --check src/renderer/app.js && node --check src/renderer/panels.js && node --check scripts/build.mjs && node --check scripts/bundle-app.mjs && node --check scripts/verify-compiled.mjs && node --check scripts/windows-sign-hook.js",
+    "lint:syntax": "node --check src/main.js && node --check src/theme.js && node --check src/api-client.js && node --check src/switcher.js && node --check src/renderer/switcher.js && node --check src/renderer/theme-head.js && node --check src/renderer/brand/blasto-ui.js && node --check src/core-sso.js && node --check src/packaged.js && node --check src/preload.js && node --check src/renderer/markdown.js && node --check src/renderer/app.js && node --check src/renderer/panels.js && node --check scripts/build.mjs && node --check scripts/bundle-app.mjs && node --check scripts/verify-compiled.mjs && node --check scripts/windows-sign-hook.js",
     "test": "node --test test/*.test.js",
     "bundle": "node scripts/bundle-app.mjs",
     "build": "node scripts/build.mjs",
