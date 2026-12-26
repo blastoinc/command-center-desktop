@@ -99,6 +99,26 @@ test('raw HTML is escaped before Markdown so scripts and handlers cannot run',()
   assert.doesNotMatch(html,/<[^>]+onload=/i);
 });
 
+test('Markdown keeps code in link labels, balanced URL parentheses, escaped table pipes and snake_case names',()=>{
+  const html=renderMarkdown([
+    '[`Array.map`](https://example.com/docs)',
+    '[Reference](https://en.wikipedia.org/wiki/Command_center_(disambiguation))',
+    'See https://en.wikipedia.org/wiki/Command_center_(disambiguation).',
+    'Use standard_id and bot_id to identify the record.',
+    'This is _italic_ text.',
+    '',
+    '| Expr | Name |',
+    '| --- | --- |',
+    '| a \\| b | Union |'
+  ].join('\n'));
+  assert.match(html,/<a href="https:\/\/example.com\/docs" target="_blank" rel="noopener noreferrer"><code>Array.map<\/code><\/a>/);
+  assert.match(html,/<a href="https:\/\/en.wikipedia.org\/wiki\/Command_center_\(disambiguation\)" target="_blank" rel="noopener noreferrer">Reference<\/a>/);
+  assert.match(html,/<a href="https:\/\/en.wikipedia.org\/wiki\/Command_center_\(disambiguation\)" target="_blank" rel="noopener noreferrer">https:\/\/en.wikipedia.org\/wiki\/Command_center_\(disambiguation\)<\/a>\./);
+  assert.match(html,/Use standard_id and bot_id to identify the record\./);
+  assert.match(html,/This is <em>italic<\/em> text\./);
+  assert.match(html,/<td>a \| b<\/td><td>Union<\/td>/);
+});
+
 test('Help, Chief of Staff replies and history use the shared Markdown view',()=>{
   const html=renderMarkdown(read('docs/en.md'));
   assert.match(html,/<h1>Command Center<\/h1>/);

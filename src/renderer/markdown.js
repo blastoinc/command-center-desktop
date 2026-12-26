@@ -24,21 +24,56 @@
     const lang=String(value??'').trim();
     return /^[\w+-]+$/.test(lang)?' class="language-'+lang+'"':'';
   }
-  function renderInline(text,nested){
-    const codes=[],links=[];
+  function trimBareUrl(href){
+    let cleaned=String(href).replace(/[.,;:!?]+$/,'');
+    while(cleaned.endsWith(')')){
+      const open=(cleaned.match(/\(/g)||[]).length;
+      const close=(cleaned.match(/\)/g)||[]).length;
+      if(close>open) cleaned=cleaned.slice(0,-1).replace(/[.,;:!?]+$/,'');
+      else break;
+    }
+    return cleaned;
+  }
+  function extractLinks(value,links){
+    let out='',i=0;
+    while(i<value.length){
+      if(value[i]==='['){
+        const close=value.indexOf(']',i+1);
+        if(close>i&&value[close+1]==='('){
+          let j=close+2,depth=1;
+          while(j<value.length&&depth){
+            if(value[j]==='\n') break;
+            if(value[j]==='(') depth++;
+            else if(value[j]===')') depth--;
+            if(depth) j++;
+          }
+          if(depth===0){
+            const label=value.slice(i+1,close);
+            const href=value.slice(close+2,j);
+            const safe=safeHref(href);
+            if(safe&&!label.includes('\n')){
+              links.push({label,href:safe});
+              out+='\u0000L'+(links.length-1)+'\u0000';
+              i=j+1;
+              continue;
+            }
+          }
+        }
+      }
+      out+=value[i++];
+    }
+    return out;
+  }
+  function renderInline(text,nested,sharedCodes){
+    const codes=sharedCodes||[],links=[];
     let value=String(text??'');
-    value=value.replace(/`([^`\n]+)`/g,(_,code)=>{
+    if(!sharedCodes) value=value.replace(/`([^`\n]+)`/g,(_,code)=>{
       codes.push('<code>'+escapeHtml(code)+'</code>');
       return '\u0000C'+(codes.length-1)+'\u0000';
     });
-    value=value.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g,(all,label,href)=>{
-      const safe=safeHref(href);
-      if(!safe) return all;
-      links.push({label,href:safe});
-      return '\u0000L'+(links.length-1)+'\u0000';
-    });
+    value=extractLinks(value,links);
     if(!nested) value=value.replace(/(^|[\s(])((?:https?:\/\/|mailto:)[^\s<]+)/gi,(all,lead,href)=>{
-      const cleaned=href.replace(/[),.;:!?]+$/,'');
+      const cleaned=trimBareUrl(href);
       const safe=safeHref(cleaned);
       if(!safe) return all;
       links.push({label:cleaned,href:safe});
@@ -47,18 +82,27 @@
     value=escapeHtml(value);
     value=value.replace(/~~([^~\n]+)~~/g,'<del>$1</del>');
     value=value.replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>');
-    value=value.replace(/__([^_\n]+)__/g,'<strong>$1</strong>');
+    value=value.replace(/(^|[^A-Za-z0-9_])__([^_\n]+)__(?![A-Za-z0-9_])/g,'$1<strong>$2</strong>');
     value=value.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g,'$1<em>$2</em>');
-    value=value.replace(/(^|[^_])_([^_\n]+)_(?!_)/g,'$1<em>$2</em>');
+    value=value.replace(/(^|[^A-Za-z0-9_])_([^_\n]+)_(?![A-Za-z0-9_])/g,'$1<em>$2</em>');
     value=value.replace(/\u0000L(\d+)\u0000/g,(_,n)=>{
       const link=links[Number(n)];
-      return '<a href="'+escapeHtml(link.href)+'" target="_blank" rel="noopener noreferrer">'+renderInline(link.label,true)+'</a>';
+      return '<a href="'+escapeHtml(link.href)+'" target="_blank" rel="noopener noreferrer">'+renderInline(link.label,true,codes)+'</a>';
     });
-    value=value.replace(/\u0000C(\d+)\u0000/g,(_,n)=>codes[Number(n)]);
+    if(!sharedCodes) value=value.replace(/\u0000C(\d+)\u0000/g,(_,n)=>codes[Number(n)]);
     return value;
   }
   function splitRow(line){
-    return line.replace(/^\s*\|/,'').replace(/\|\s*$/,'').split('|').map(cell=>cell.trim());
+    const cells=[];
+    let current='';
+    const text=line.replace(/^\s*\|/,'').replace(/\|\s*$/,'');
+    for(let i=0;i<text.length;i++){
+      if(text[i]==='\\'&&text[i+1]==='|'){current+='|';i++;continue;}
+      if(text[i]==='|'){cells.push(current.trim());current='';continue;}
+      current+=text[i];
+    }
+    cells.push(current.trim());
+    return cells;
   }
   function isDivider(line){
     const cells=splitRow(line);
