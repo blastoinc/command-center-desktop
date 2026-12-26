@@ -137,3 +137,9 @@ test('Very deep quotes stay text instead of failing',()=>{
   assert.match(html,/end<\/p>/);
   assert.equal(renderMarkdown('> > inner'),'<blockquote><blockquote><p>inner</p></blockquote></blockquote>');
 });
+
+test('Emphasis around a bare address stays out of the link',()=>{
+  const link='<a href="https://example.org/a" target="_blank" rel="noopener noreferrer">https://example.org/a</a>';
+  for(const [mark,tag] of [['**','strong'],['__','strong'],['*','em'],['_','em'],['~~','del']])
+    assert.equal(renderMarkdown(mark+'Visit https://example.org/a'+mark+', then'),'<p><'+tag+'>Visit '+link+'</'+tag+'>, then</p>');
+});

@@ -25,11 +25,11 @@
     return /^[\w+-]+$/.test(lang)?' class="language-'+lang+'"':'';
   }
   function trimBareUrl(href){
-    let cleaned=String(href).replace(/[.,;:!?]+$/,'');
+    let cleaned=String(href).replace(/[.,;:!?*_~]+$/,'');
     while(cleaned.endsWith(')')){
       const open=(cleaned.match(/\(/g)||[]).length;
       const close=(cleaned.match(/\)/g)||[]).length;
-      if(close>open) cleaned=cleaned.slice(0,-1).replace(/[.,;:!?]+$/,'');
+      if(close>open) cleaned=cleaned.slice(0,-1).replace(/[.,;:!?*_~]+$/,'');
       else break;
     }
     return cleaned;
