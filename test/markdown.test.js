@@ -240,3 +240,16 @@ test('Links can have a title, and a bold address is still a link',()=>{
 test('A table divider can have single dashes',()=>{
   assert.match(renderMarkdown('|a|b|\n|-|-|\n|1|2|'),/<th>a<\/th><th>b<\/th>.*<td>1<\/td><td>2<\/td>/);
 });
+
+test('Strong emphasis can contain italic text',()=>{
+  assert.equal(renderMarkdown('**Important: use *only* staging.**'),'<p><strong>Important: use <em>only</em> staging.</strong></p>');
+  assert.equal(renderMarkdown('__Important: use _only_ staging.__'),'<p><strong>Important: use <em>only</em> staging.</strong></p>');
+  assert.equal(renderMarkdown('*Important: use **only** staging.*'),'<p><em>Important: use <strong>only</strong> staging.</em></p>');
+  assert.equal(renderMarkdown('***bold italic***'),'<p><em><strong>bold italic</strong></em></p>');
+});
+
+test('A link never holds another link',()=>{
+  const html=renderMarkdown('[![Build](https://e.test/b.png)](https://e.test/docs)');
+  assert.equal(html,'<p><a href="https://e.test/docs" target="_blank" rel="noopener noreferrer">![Build](https://e.test/b.png)</a></p>');
+  assert.equal(renderMarkdown('(*https://e.test/x*).'),'<p>(<em><a href="https://e.test/x" target="_blank" rel="noopener noreferrer">https://e.test/x</a></em>).</p>');
+});

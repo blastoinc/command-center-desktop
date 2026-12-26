@@ -29,8 +29,8 @@
     const count=pattern=>(before.match(pattern)||[]).length;
     return ['*','_','~'].filter(mark=>{
       const run='\\'+mark+'+';
-      return count(new RegExp('(?:^|[\\s(*_~])'+run+'(?=[^\\s*_~])','g'))>
-        count(new RegExp('[^\\s*_~]'+run+'(?=$|[^\\w*_~])','g'));
+      return count(new RegExp('(?:^|[\\s(*_~])'+run+'(?=[^\\s*_~]|$)','g'))>
+        count(new RegExp('[^\\s(*_~]'+run+'(?=$|[^\\w*_~])','g'));
     }).join('');
   }
   function trimBareUrl(href,before){
@@ -149,7 +149,7 @@
     const codes=sharedCodes||[],links=[];
     let value=String(text??'');
     if(!sharedCodes) value=extractCodes(value,codes);
-    value=extractLinks(value,links);
+    if(!nested) value=extractLinks(value,links);
     if(!nested) value=value.replace(/(^|[\s(*_~])((?:https?:\/\/|mailto:)[^\s<\u0000]+)/gi,(all,lead,href,at,whole)=>{
       const cleaned=trimBareUrl(href,whole.slice(0,at+lead.length));
       const safe=safeHref(cleaned);
