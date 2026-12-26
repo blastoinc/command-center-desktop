@@ -52,7 +52,7 @@ async function installed(scheme,app,platform=process.platform,run=promisify(exec
 
 // A client belongs to one Worker origin. Discard in-flight reads on identity changes.
 function createSwitcher(load,changed,local=false){
-  let block,generation=0,last=-Infinity,suspended=false,renew;
+  let block,generation=0,last=-Infinity,suspended=false,renew,localMode=Boolean(local);
   function state(){
     return {suspended,canRenew:Boolean(renew),apps:(block?.entitled_apps||[]).map(({id,name})=>({id,name}))};
   }
@@ -77,7 +77,7 @@ function createSwitcher(load,changed,local=false){
     let data;
     try{data=await load(locale);}catch{return;}
     if(ticket!==generation)return;
-    const next=parseSwitcher(data,local);
+    const next=parseSwitcher(data,localMode);
     if(next&&block&&next.revision<block.revision)return;
     // Keep pending probes valid when an SSE refresh returns the same assignments.
     if(!block||JSON.stringify(next)!==JSON.stringify(block))block=next;
@@ -102,6 +102,7 @@ function createSwitcher(load,changed,local=false){
     await shell.openExternal(web_url);
     return true;
   }
-  return {state,clear,refresh,open,get revision(){return block?.revision;}};
+  function setLocal(value){localMode=Boolean(value);}
+  return {state,clear,refresh,open,setLocal,get revision(){return block?.revision;}};
 }
 module.exports={validOrigin,incomingOrigin,parseSwitcher,installed,createSwitcher};

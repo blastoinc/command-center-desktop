@@ -1,6 +1,12 @@
 appId: dev.blasto.command.center
 productName: Command Center
 asar: true
+icon: packaging/icon.png
+extraResources:
+  - from: packaging/icon.png
+    to: icon.png
+  - from: packaging/tray.png
+    to: tray.png
 extraMetadata:
   main: dist-app/main.js
 files:
@@ -19,6 +25,7 @@ protocols:
   - name: Command Center
     schemes: [blasto-command-center]
 mac:
+  icon: packaging/icon.icns
   hardenedRuntime: true
   entitlements: packaging/entitlements.mac.plist
   entitlementsInherit: packaging/entitlements.mac.plist
@@ -28,7 +35,9 @@ mac:
 dmg:
   sign: true
 win:
+  icon: packaging/icon.ico
   target: [nsis]
 linux:
+  icon: packaging/icon.png
   target: [AppImage, deb]
   mimeTypes: [x-scheme-handler/blasto-command-center]

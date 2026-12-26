@@ -30,7 +30,21 @@
     "clientId": "command-center-desktop",
     "scope": "openid profile email",
     "surface": "desktop",
-    "redirectUri": "http://127.0.0.1:{port}/auth/callback"
+    "redirectUri": "http://127.0.0.1:{port}/auth/callback",
+    "loginScreen": "Signed-out card asks for one self-hosted Blasto URL, remembers the last value, and starts Sign in with Blasto Core. Sign in with QR code uses the Core QR protocol. Secondary Core URL stays under More options. Retry appears only after a connection or sign-in error.",
+    "selfHosted": "Never default or fall back to a hosted Blasto URL. Bare hostnames, including host:port, become HTTPS. HTTP is allowed only for localhost and 127.0.0.1. Localhost HTTP for the switcher and workspace links follows the selected Worker. An invalid Blasto URL is rejected before browser sign-in.",
+    "qr": {
+      "version": 1,
+      "create": "POST /api/auth/qr/create",
+      "status": "GET /api/auth/qr/status",
+      "pollHeader": "X-QR-Poll-Token",
+      "client": "The status request sends clientId, so Core issues tokens for Command Center. A link code comes from the qrUri that Core returns. An account without an ID token signs out at POST /revoke.",
+      "approve": "blasto://qr-login?v=1&core=<encodedCoreUrl>&mode=approve&challenge=<challengeId>",
+      "link": "blasto://qr-login?v=1&core=<encodedCoreUrl>&mode=link&code=<code>",
+      "login": "The signed-out card can start Sign in with QR code. Approval signs in and saves the shared account. A poll applies only to the challenge that started it. Cancel during Worker discovery does not open the browser or create a QR challenge. Cancel during the session restore after approval does not sign in or save that account. Starting a QR code ends a browser sign-in that is still open. Cancelling a code while adding an account returns to the sign-in form. A late reply for an older code never ends the newer one. The open account keeps saving its renewed credential until the next account is ready. Adding an account removes the dashboard controls until an account opens. If an account cannot be saved on this computer, its session stays open and the account menu can still sign it out without removing another account. Showing the sign-in page never stops a saved account that is still opening.",
+      "device": "The account menu can link a mobile device with a QR code, countdown, and refresh."
+    },
+    "passwordManager": "Sign in with Blasto Core opens the entered self-hosted Core URL in the system browser so password managers match that origin. Any username and password form uses method post, username and current-password autocomplete, and a submit button."
   },
   "trust_guardrails": {
     "repository": "blastoinc/core",

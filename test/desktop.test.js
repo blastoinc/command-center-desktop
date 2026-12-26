@@ -11,6 +11,7 @@ test('Core prefers CORE_URL and falls back to BLASTO_CORE_URL',()=>{
   assert.equal(coreOriginForEnv({}),undefined);
   assert.equal(coreDashboard(current),current+'/');
   assert.equal(coreDashboard('http://core.example'),undefined);
+  assert.equal(coreDashboard('http://127.0.0.1:8443'),'http://127.0.0.1:8443/');
 });
 test('theme preference defaults to system and caches light or dark',()=>{
   const {theme}=require('../src/main');

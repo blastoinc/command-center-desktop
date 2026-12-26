@@ -15,11 +15,15 @@ class SsoError extends Error {
 }
 const check = (valid, code = 'failed') => { if (!valid) throw new SsoError(code); };
 
-// Returns the issuer without a trailing slash.
+function localHttp(url) {
+  return url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
+}
+
+// Returns the issuer without a trailing slash. HTTPS is required except on localhost.
 function coreIssuer(value) {
   check(present(value) && URL.canParse(value), 'invalid_core');
   const url = new URL(value);
-  check(url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash, 'invalid_core');
+  check((url.protocol === 'https:' || localHttp(url)) && !url.username && !url.password && !url.search && !url.hash, 'invalid_core');
   return url.href.replace(/\/+$/, '');
 }
 
@@ -27,6 +31,9 @@ function validateDiscovery(data, issuer) {
   check(present(data?.issuer) && coreIssuer(data.issuer) === issuer, 'invalid_core');
   for (const key of ['authorization_endpoint', 'token_endpoint', 'end_session_endpoint', 'userinfo_endpoint', 'jwks_uri']) {
     check(new URL(coreIssuer(data[key])).origin === new URL(issuer).origin, 'invalid_core');
+  }
+  if (data.revocation_endpoint !== undefined) {
+    check(new URL(coreIssuer(data.revocation_endpoint)).origin === new URL(issuer).origin, 'invalid_core');
   }
   const methods = data.code_challenge_methods_supported;
   check(methods === undefined || (Array.isArray(methods) && methods.includes(contract.codeChallengeMethod)), 'invalid_core');
@@ -54,7 +61,29 @@ function verifyIdToken(token, {issuer, clientId, nonce, subject, now}) {
     claims.exp * 1000 > now - 60000 && present(claims.sub));
   if (nonce) check(claims.nonce === nonce);
   if (subject) check(claims.sub === subject);
-  return claims.sub;
+  return claims;
+}
+
+function profileFromClaims(claims = {}) {
+  return {
+    subject: claims.sub || '',
+    email: typeof claims.email === 'string' ? claims.email : '',
+    displayName: typeof claims.name === 'string' ? claims.name : '',
+    avatarUrl: typeof claims.picture === 'string' ? claims.picture : ''
+  };
+}
+
+// Core ties a refresh token to the app that received it, and another Blasto app may have saved this account.
+function tokenClient(saved, fallback) {
+  if (present(saved?.clientId)) return saved.clientId;
+  for (const token of [saved?.tokens?.idToken, saved?.tokens?.accessToken]) {
+    try {
+      const {azp, aud} = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
+      const client = azp || [aud].flat()[0];
+      if (present(client)) return client;
+    } catch { /* Without a readable token, the account belongs to this app. */ }
+  }
+  return fallback;
 }
 
 // Resolves with the code from the first callback that carries the expected state.
@@ -88,8 +117,9 @@ async function listen({state, signal, message}) {
 }
 
 // Tokens stay in main-process memory. The browser keeps the Core session that Blasto apps share.
-function createCoreSso({openExternal, clientId = contract.clientId, onChange = () => {}, fetchImpl = fetch,
-  now = Date.now, timeout = 300000}) {
+function createCoreSso({openExternal, clientId = contract.clientId, onChange = () => {}, onSession = () => {},
+  fetchImpl = fetch, now = Date.now, timeout = 300000, sharedTokens}) {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   let session, pending, active = false;
 
   const within = signal => AbortSignal.any([AbortSignal.timeout(15000), ...(signal ? [signal] : [])]);
@@ -101,27 +131,62 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
         {redirect: 'error', headers: {Accept: 'application/json'}, signal: within(signal)});
       check(response.ok);
       return validateDiscovery(await response.json(), issuer);
-    } catch { throw new SsoError('invalid_core'); }
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason instanceof SsoError ? signal.reason : new SsoError('cancelled');
+      throw new SsoError('invalid_core');
+    }
   }
 
-  async function exchange(metadata, grant, expected, signal) {
+  // QR sign-in returns no ID token, and Core ignores a sign-out page visit that does not name the session.
+  async function revoke(metadata, token) {
+    if (!present(token)) return false;
+    try {
+      const response = await fetchImpl(metadata.revocation_endpoint || metadata.issuer + '/revoke', {
+        method: 'POST', redirect: 'error', signal: within(), headers: {Accept: 'application/json'}, body: new URLSearchParams({token})
+      });
+      return response.ok;
+    } catch { return false; }
+  }
+
+  async function exchange(metadata, grant, expected, signal, client = clientId) {
     const response = await fetchImpl(metadata.token_endpoint, {
       method: 'POST', redirect: 'error', signal: within(signal), headers: {Accept: 'application/json'},
-      body: new URLSearchParams({...grant, client_id: clientId})
+      body: new URLSearchParams({...grant, client_id: client})
     });
     const data = await response.json();
     check(response.ok, data?.error === 'invalid_grant' ? 'expired' : 'failed');
     check(present(data.access_token) && /^bearer$/i.test(data.token_type));
     // A refresh response may omit the ID token, but sign-in may not.
     check(present(data.id_token) || expected.subject);
-    const subject = data.id_token
-      ? verifyIdToken(data.id_token, {issuer: metadata.issuer, clientId, now: now(), ...expected}) : expected.subject;
+    const claims = data.id_token
+      ? verifyIdToken(data.id_token, {issuer: metadata.issuer, clientId: client, now: now(), ...expected}) : {sub: expected.subject};
     const lifetime = (data.expires_in > 0 ? data.expires_in : 300) * 1000;
     return {
-      metadata, subject, accessToken: data.access_token,
+      metadata, clientId: client, subject: claims.sub, accessToken: data.access_token,
+      // A renewed ID token may leave out details that sign-in already returned.
+      profile: {...expected.profile, ...(data.id_token &&
+        Object.fromEntries(Object.entries(profileFromClaims(claims)).filter(([, value]) => value)))},
       ...(data.id_token && {idToken: data.id_token}),
       ...(data.refresh_token && {refreshToken: data.refresh_token}),
       expiresAt: now() + lifetime, refreshAt: now() + lifetime - Math.min(60000, lifetime / 2)
+    };
+  }
+
+  function snapshot() {
+    if (!session) return null;
+    return {
+      coreUrl: session.metadata.issuer,
+      clientId: session.clientId,
+      subject: session.subject,
+      email: session.profile?.email || '',
+      displayName: session.profile?.displayName || '',
+      avatarUrl: session.profile?.avatarUrl || '',
+      tokens: {
+        accessToken: session.accessToken,
+        refreshToken: session.refreshToken || '',
+        expiresAt: session.expiresAt,
+        ...(session.idToken && {idToken: session.idToken})
+      }
     };
   }
 
@@ -129,9 +194,17 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     session = next;
     if (next) active = true;
     onChange(Boolean(next));
+    onSession(snapshot());
   }
 
-  async function signIn(coreUrl, message) {
+  // Core accepts a refresh token once. Let a renewal that has started finish, so its account is saved with the new one.
+  async function settled(signal) {
+    while (session?.renewal) await session.renewal.catch(() => {});
+    signal.throwIfAborted();
+  }
+
+  // commit runs right before the session changes, so its Worker origin never pairs with another session.
+  async function signIn(coreUrl, message, commit = () => {}) {
     cancel();
     const attempt = pending = new AbortController();
     const {signal} = attempt;
@@ -154,7 +227,8 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
       const next = await exchange(metadata, {
         grant_type: 'authorization_code', code, redirect_uri: listener.redirectUri, code_verifier: verifier
       }, {nonce}, signal);
-      signal.throwIfAborted();
+      await settled(signal);
+      commit();
       update(next);
       return {ok: true};
     } catch (error) {
@@ -171,18 +245,51 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     pending?.abort(new SsoError('cancelled'));
   }
 
+  // Another Blasto app may already have rotated this refresh token in the shared store.
+  async function adoptShared(current) {
+    if (!sharedTokens || session !== current) return false;
+    const next = await sharedTokens(current);
+    if (!next?.accessToken || session !== current) return false;
+    if (next.accessToken === current.accessToken && (next.refreshToken || '') === (current.refreshToken || '')) return false;
+    const expiresAt = Number(next.expiresAt) || current.expiresAt;
+    const lifetime = Math.max(expiresAt - now(), 0);
+    Object.assign(current, {
+      accessToken: next.accessToken,
+      refreshToken: next.refreshToken || current.refreshToken,
+      // Core renews these tokens only for the app that received them.
+      clientId: tokenClient({clientId: next.clientId, tokens: next}, current.clientId),
+      expiresAt,
+      refreshAt: now() + lifetime - Math.min(60000, Math.max(lifetime, 1) / 2),
+      ...(next.idToken && {idToken: next.idToken})
+    });
+    onSession(snapshot());
+    return true;
+  }
+
   async function renew(current) {
     if (!current.refreshToken && now() < current.expiresAt) return;
+    if (await adoptShared(current)) return;
     try {
       check(current.refreshToken, 'expired');
       const next = await exchange(current.metadata,
-        {grant_type: 'refresh_token', refresh_token: current.refreshToken}, {subject: current.subject});
-      if (session === current) Object.assign(current, next);
+        {grant_type: 'refresh_token', refresh_token: current.refreshToken},
+        {subject: current.subject, profile: current.profile}, undefined, current.clientId);
+      if (session === current) {
+        Object.assign(current, next);
+        onSession(snapshot());
+      }
     } catch (error) {
       if (session !== current) return;
       // Core refuses the grant once the person signs out in any Blasto app. Keep it through an outage.
-      if (error.code === 'expired') update(undefined);
-      else if (now() >= current.expiresAt) throw error;
+      if (error.code === 'expired') {
+        if (await adoptShared(current)) return;
+        // The other app may still be writing the tokens it just received.
+        for (let i = 0; i < 10 && session === current; i++) {
+          await wait(50);
+          if (await adoptShared(current)) return;
+        }
+        if (session === current) update(undefined);
+      } else if (now() >= current.expiresAt) throw error;
     }
   }
 
@@ -200,27 +307,81 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     cancel();
     const current = session;
     if (!current) return {ok: true};
-    const {metadata, idToken} = current;
+    const {metadata, idToken, clientId: client} = current;
     update(undefined);
+    if (!idToken) return await revoke(metadata, current.accessToken || current.refreshToken) ? {ok: true} : {ok: false, code: 'sign_out'};
     let ended = false;
     try {
-      const response = await fetchImpl(endSessionUrl(metadata, clientId, idToken), {redirect: 'manual', signal: within()});
+      const response = await fetchImpl(endSessionUrl(metadata, client, idToken), {redirect: 'manual', signal: within()});
       ended = response.status < 400;
     } catch { /* The browser can still end the session. */ }
     try {
       // The browser has its own Core cookies. Windows caps this URL at 2081 characters, so leave out the token.
-      await openExternal(endSessionUrl(metadata, clientId));
+      await openExternal(endSessionUrl(metadata, client));
       ended = true;
     } catch { /* Core may already have confirmed. */ }
     return ended ? {ok: true} : {ok: false, code: 'sign_out'};
   }
 
+  // Ends the Core session of a saved account that is not the current one.
+  async function endSession(saved) {
+    try {
+      const {idToken, accessToken, refreshToken} = saved.tokens;
+      const metadata = await discover(saved.coreUrl);
+      if (!present(idToken)) return await revoke(metadata, accessToken || refreshToken);
+      const response = await fetchImpl(endSessionUrl(metadata, tokenClient(saved, clientId), idToken),
+        {redirect: 'manual', signal: within()});
+      return response.status < 400;
+    } catch { return false; }
+  }
+
+  async function restore(saved, commit = () => {}) {
+    cancel();
+    const attempt = pending = new AbortController();
+    const {signal} = attempt;
+    try {
+      check(saved?.coreUrl && present(saved.tokens?.accessToken), 'failed');
+      const metadata = await discover(saved.coreUrl, signal);
+      await settled(signal);
+      const expiresAt = Number(saved.tokens.expiresAt) || now();
+      const lifetime = Math.max(expiresAt - now(), 0);
+      commit();
+      update({
+        metadata,
+        clientId: tokenClient(saved, clientId),
+        subject: saved.subject,
+        accessToken: saved.tokens.accessToken,
+        refreshToken: saved.tokens.refreshToken,
+        idToken: saved.tokens.idToken,
+        profile: {
+          subject: saved.subject || '',
+          email: saved.email || '',
+          displayName: saved.displayName || '',
+          avatarUrl: saved.avatarUrl || ''
+        },
+        expiresAt,
+        refreshAt: now() + lifetime - Math.min(60000, Math.max(lifetime, 1) / 2)
+      });
+      return {ok: true};
+    } catch (error) {
+      const reason = signal.aborted ? signal.reason : error;
+      return {ok: false, code: reason instanceof SsoError ? reason.code : 'failed'};
+    } finally {
+      if (pending === attempt) pending = undefined;
+    }
+  }
+
+  function clearLocal() {
+    cancel();
+    if (session) update(undefined);
+  }
+
   return {
-    signIn, signOut, cancel, credentials,
+    signIn, signOut, endSession, cancel, credentials, restore, clearLocal, snapshot,
     get signedIn() { return Boolean(session); },
     // Stays true after sign-out so that the launch session cannot quietly take over.
     get active() { return active; }
   };
 }
 
-module.exports = {createCoreSso, coreIssuer, validateDiscovery, pkce, endSessionUrl};
+module.exports = {createCoreSso, coreIssuer, validateDiscovery, pkce, endSessionUrl, localHttp};

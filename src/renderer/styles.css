@@ -91,6 +91,30 @@ button.danger:hover{background:var(--blasto-danger-solid-hover)}
   background:var(--blasto-surface);border:1px solid var(--blasto-card-line);border-radius:var(--blasto-radius-card);
   box-shadow:var(--blasto-shadow-card)}
 .signin .btn{width:100%}
+.signin-logo{width:64px;height:64px;border-radius:18px;margin:0 auto 12px;display:block}
+.signin h2{margin:0 0 8px}
+.signin label{text-align:left}
+.signin-more{margin:16px 0 8px;text-align:left}
+.signin-more summary{cursor:pointer;color:var(--blasto-muted);font-weight:600}
+.signin-qr{display:grid;place-items:center;margin:12px 0}
+.signin-qr svg{width:192px;height:192px;border-radius:12px;background:#fff}
+.signin-countdown{color:var(--blasto-muted);margin:8px 0}
+.account-switcher{position:relative;flex:none}
+.account-avatar,.account-avatar img,.account-current img,.account-row img{
+  width:32px;height:32px;border-radius:50%;object-fit:cover;display:grid;place-items:center}
+.account-avatar{padding:0;border:1px solid var(--blasto-line-strong);background:var(--blasto-accent-soft);
+  color:var(--blasto-ink);font-weight:700;overflow:hidden}
+.account-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:1100;width:280px;padding:8px;
+  background:var(--blasto-surface-raised);color:var(--blasto-ink);border:1px solid var(--blasto-line-strong);
+  border-radius:var(--blasto-radius-card);box-shadow:var(--blasto-shadow-overlay)}
+.account-current{display:grid;grid-template-columns:40px 1fr;gap:2px 10px;padding:8px 8px 12px;border-bottom:1px solid var(--blasto-line)}
+.account-current img,.account-current span{grid-row:1/4;width:40px;height:40px;border-radius:50%;
+  display:grid;place-items:center;background:var(--blasto-accent-soft);font-weight:700}
+.account-current small{color:var(--blasto-muted)}
+.account-row{display:flex;align-items:center;gap:10px;width:100%;margin-top:4px;padding:8px;border:0;
+  border-radius:var(--blasto-radius-md);background:transparent;color:var(--blasto-ink);text-align:left}
+.account-row:hover{background:var(--blasto-surface-hover)}
+.account-row small{margin-left:auto;color:var(--blasto-muted)}
 #billing{text-align:center;margin:10vh auto;padding:var(--blasto-card-pad);background:var(--blasto-surface);
   border:1px solid var(--blasto-card-line);border-radius:var(--blasto-radius-card)}
 #billing:not([hidden])~aside{display:none}

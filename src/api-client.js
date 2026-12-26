@@ -3,7 +3,14 @@
 const {createSwitcher} = require('./switcher');
 const contract = require('../contracts/api-v1.json');
 const {requiredHeaders, sse, sso: ssoContract} = contract;
-const secure = url => Boolean(url?.startsWith('https://'));
+const loopback = url => {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+      && !parsed.username && !parsed.password;
+  } catch { return false; }
+};
+const secure = url => Boolean(url?.startsWith('https://') || loopback(url));
 const jsonRoutes = contract.routes
   .filter(route => route !== 'GET ' + sse.path)
   // Attention IDs can combine a rule and a target with a dot.
@@ -21,13 +28,13 @@ function coreFailure(data) {
 }
 
 function createApiClient({origin, session, sso, localMode=false, onSwitcher=()=>{}, fetchImpl = fetch}) {
-  let connection = new AbortController(), ssoStatus;
+  let connection = new AbortController(), ssoStatus, currentOrigin = origin, local = Boolean(localMode) || loopback(origin);
 
   async function send(method, path, locale, body) {
     const {signal} = connection;
     const credentials = sso?.active ? await sso.credentials() : null;
     const token = sso?.active ? credentials?.token : session;
-    if (!secure(origin) || !token) throw Error('Worker session unavailable');
+    if (!secure(currentOrigin) || !token) throw Error('Worker session unavailable');
     const stream = path === sse.path;
     const headers = {
       Authorization: 'Bearer ' + token,
@@ -37,7 +44,7 @@ function createApiClient({origin, session, sso, localMode=false, onSwitcher=()=>
     if (stream) headers.Accept = sse.contentType;
     else headers['Content-Type'] = 'application/json';
 
-    const response = await fetchImpl(new URL(path, origin), {
+    const response = await fetchImpl(new URL(path, currentOrigin), {
       method, headers, redirect: 'error', signal,
       body: method === 'GET' ? undefined : JSON.stringify(body)
     });
@@ -71,7 +78,7 @@ function createApiClient({origin, session, sso, localMode=false, onSwitcher=()=>
       if (data?.switcher !== undefined) return data;
     }
     return null;
-  }, onSwitcher, localMode);
+  }, onSwitcher, local);
 
   async function request(method, route, body = {}, locale = 'en') {
     const path = '/api' + route;
@@ -109,8 +116,8 @@ function createApiClient({origin, session, sso, localMode=false, onSwitcher=()=>
 
   // Asks the Worker, without credentials, whether it accepts Core sign-in and which Core it uses.
   async function discoverSso(locale) {
-    if (ssoStatus || !secure(origin)) return ssoStatus ?? {available: false};
-    const get = (path, redirect) => fetchImpl(new URL(path, origin), {
+    if (ssoStatus || !secure(currentOrigin)) return ssoStatus ?? {available: false};
+    const get = (path, redirect) => fetchImpl(new URL(path, currentOrigin), {
       redirect, signal: AbortSignal.timeout(10000),
       headers: {'X-Surface': requiredHeaders['X-Surface'], 'Accept-Language': locale}
     });
@@ -131,9 +138,17 @@ function createApiClient({origin, session, sso, localMode=false, onSwitcher=()=>
     return ssoStatus ?? {available: false};
   }
 
+  function setOrigin(value) {
+    currentOrigin = value;
+    ssoStatus = undefined;
+    local = Boolean(localMode) || loopback(value);
+    switcher.setLocal(local);
+  }
+
   return {
-    get configured() { return secure(origin) && Boolean(sso?.active ? sso.signedIn : session); },
-    switcher, request, stream, disconnect, discoverSso
+    get configured() { return secure(currentOrigin) && Boolean(sso?.active ? sso.signedIn : session); },
+    get origin() { return currentOrigin; },
+    setOrigin, switcher, request, stream, disconnect, discoverSso
   };
 }
 

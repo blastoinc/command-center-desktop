@@ -42,6 +42,7 @@ test('incoming links only consume one bare origin, never credentials, paths or p
     const url='http://'+host+':8080';
     assert.equal(incomingOrigin(link+url),undefined);
     assert.equal(incomingOrigin(link+url,true),url);
+    assert.equal(deepLink(link+url,url,true),'home');
   }
   for(const url of ['','file:///tmp','https://example.com','https://placeholder.test','https://x.invalid',
     'https://0.0.0.0','http://127.1','http://localhost.evil','http://[::1]','https://a@b','https://a/b',
@@ -157,6 +158,12 @@ test('both locales expose all switcher labels and the six packaged icons exist',
   for(const id of ['command-center','core','vibe','pulse','bots','admin'])
     assert.match(read('src/renderer/repo-icons/'+id+'.svg'),/^<svg/);
   assert.match(read('src/renderer/index.html'),/img-src 'self'/);
+  assert.match(read('electron-builder.yml'),/packaging\/icon\.icns/);
+  assert.match(read('electron-builder.yml'),/packaging\/icon\.ico/);
+  assert.match(read('electron-builder.yml'),/packaging\/icon\.png/);
+  assert.match(read('electron-builder.yml'),/packaging\/tray\.png/);
+  for(const file of ['packaging/icon.png','packaging/icon.ico','packaging/icon.icns','packaging/tray.png'])
+    assert.ok(require('node:fs').statSync(file).size>0,file);
 });
 
 test('static brand, keyboard menu, modal search, focus restoration and live collapse',()=>{
@@ -219,4 +226,22 @@ test('static brand, keyboard menu, modal search, focus restoration and live coll
   shortcut();press('Escape');assert.equal(document.activeElement,trigger);
   shortcut();render({apps:[],suspended:true});collapsed();
   assert.equal(billing.hidden,false);
+});
+
+test('selecting a localhost Worker accepts localhost switcher apps',async()=>{
+  const local='http://localhost:8787',session=randomUUID();
+  const localPayload=()=>{
+    const data=payload(1,['command-center','vibe']);
+    for(const app of data.switcher.entitled_apps)app.web_url=local;
+    return data;
+  };
+  const api=createApiClient({origin,session,fetchImpl:async url=>{
+    if(url.pathname==='/api/entitlements')return Response.json(localPayload());
+    return Response.json({},{status:404});
+  }});
+  await api.switcher.refresh();
+  assert.deepEqual(api.switcher.state().apps,[]);
+  api.setOrigin(local);
+  await api.switcher.refresh();
+  assert.deepEqual(api.switcher.state().apps.map(app=>app.id),['command-center','vibe']);
 });

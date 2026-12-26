@@ -4,17 +4,21 @@ Command Center is the Electron app for macOS, Windows, and Linux. It shows a wor
 
 ## Connected mode
 
-The launching environment supplies a trusted HTTPS origin in `COMMAND_CENTER_URL` and a workspace session in `COMMAND_CENTER_SESSION`. The Electron main process uses the [v1 contract](contracts/api-v1.json) to call the Worker in [blastoinc/command-center](https://github.com/blastoinc/command-center). It sends a bearer token, `X-Surface: desktop`, and the selected language. The Worker binds the surface to the authenticated session. The header is advisory and cannot override that binding. Redirects are disabled. The sandboxed renderer receives results through the preload bridge and never receives the session.
+The signed-out screen asks for one self-hosted **Blasto URL**. Bare hostnames become `https://`. `http://localhost` and `http://127.0.0.1` are allowed. Command Center never fills in a hosted Blasto address. The last entered URL is remembered on this device.
+
+The launching environment can still supply a trusted origin in `COMMAND_CENTER_URL` and a workspace session in `COMMAND_CENTER_SESSION`. The Electron main process uses the [v1 contract](contracts/api-v1.json) to call the Worker in [blastoinc/command-center](https://github.com/blastoinc/command-center). It sends a bearer token, `X-Surface: desktop`, and the selected language. The Worker binds the surface to the authenticated session. The header is advisory and cannot override that binding. Redirects are disabled. The sandboxed renderer receives results through the preload bridge and never receives the session.
 
 The Worker authorizes each action. Review who a change applies to and the impact of a sensitive action before confirming it. The main process listens for refresh signals at `/api/sync/stream` and reconnects after interruptions. The renderer requests a fresh view on each signal and every 30 seconds.
 
 ## Blasto Core sign-in
 
-When the Worker reports `sso_enabled`, the header shows **Sign in with Blasto Core**. Core opens in the system browser, so one login works across Blasto apps. The app fills in the Core URL from the Worker's sign-in redirect or `CORE_URL`, and it can be edited. Sign-in uses an authorization code with PKCE S256 and returns to `http://127.0.0.1:<port>/auth/callback`.
+When the Worker reports `sso_enabled`, the signed-out card shows **Sign in with Blasto Core**. Core opens in the system browser at the entered self-hosted URL, so password managers can match that origin and one login works across Blasto apps. **Sign in with QR code** shows a Core QR challenge that Command Center Mobile can approve. The app fills in the Core URL from the Worker's sign-in redirect or `CORE_URL`. A different Core URL can be entered under **More options**. Sign-in uses an authorization code with PKCE S256 and returns to `http://127.0.0.1:<port>/auth/callback`.
 
-`COMMAND_CENTER_URL` is still required. `COMMAND_CENTER_SESSION` is optional with Core sign-in. After a Core sign-in, the Core token replaces both launch sessions until the app restarts. Tokens stay in main-process memory and are renewed before they expire.
+`COMMAND_CENTER_SESSION` is optional with Core sign-in. After a Core sign-in, the Core token replaces both launch sessions. Tokens stay in the main process, are encrypted in the shared account store, and are renewed before they expire.
 
-**Sign out of all Blasto apps** clears the local tokens, ends the Core session and opens the Core sign-out page to clear the browser session. A sign-out in another app takes effect here when Core refuses the next token renewal, or sooner if the Worker rejects the token.
+The six Blasto desktop apps share `shared-accounts.json` in the OS Blasto directory. On launch, window focus, and file changes, Command Center restores the active account without asking for the Blasto URL again. The top-right account menu switches accounts, links a mobile device with a QR code, adds another account, signs out, and signs out of all accounts when two or more are saved.
+
+**Sign out** removes the current account from the shared store. **Sign out of all accounts** clears the store, ends the Core session and opens the Core sign-out page to clear the browser session. A sign-out in another app takes effect here on the next window focus or shared file change, or when Core refuses the next token renewal.
 
 Core needs a public client named `command-center-desktop` for the `command_center` app, with the redirect URI `http://127.0.0.1:*/auth/callback`. The Worker must accept that client ID in `SSO_CLIENT_ID`. Set `BLASTO_CORE_CLIENT_ID` in the launching environment to use another ID.
 
