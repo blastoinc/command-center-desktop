@@ -11,7 +11,7 @@ files:
   - package.json
   - "!**/*.map"
   - "!src/**/*"
-  - "!preview/**/*"
+  - "!locales/**/*"
   - "!test/**/*"
   - "!spec/**/*"
   - "!scripts/**/*"

@@ -99,8 +99,8 @@ async function account(){
   button.onclick=state.signedIn?signOut:()=>signIn(state.coreUrl);
   return state;
 }
-async function configure(role){
-  settings=await request('settings',locale,{role});
+async function configure(){
+  settings=await request('settings',locale);
   locale=settings.locale;
   renderApps(await request('switcher','state'));
   panels.close();
@@ -109,9 +109,6 @@ async function configure(role){
   $('#voice').title=t('voice');
   $('#prompt').placeholder=t('ask');
   $('#language').textContent=locale==='es'?'English':'Español';
-  $('#roles').hidden=!settings.roles.length;
-  $('#roles').title=t('preview');
-  $('#roles').replaceChildren(...settings.roles.map(value=>new Option(t(value),value,false,value===settings.role)));
   bindTheme();
   kit()?.setStrings({theme:t('theme'),system:t('theme_system'),light:t('theme_light'),dark:t('theme_dark')});
   const cached=await theme('get').catch(()=>({theme_preference:'system'}));
@@ -128,7 +125,7 @@ async function refresh(){
     if(home)panels.close();
     home=null;$('#identity').textContent='';
     const state=await account();
-    panels.trust.mount($('nav'),{});$('nav').replaceChildren();$('#notice').replaceChildren();
+    $('nav').replaceChildren();$('#notice').replaceChildren();
     $('form').hidden=true;
     const retry=node('button',t('retry'),refresh);
     retry.className='btn btn-secondary';
@@ -160,9 +157,7 @@ async function refresh(){
   if(h.modules.bots)nav.append(node('button',t('bots')+' · '+count('active')+' '+t('active')+' · '+count('blocked')+' '+t('blocked'),panels.roster));
   for(const x of h.modules.standards)
     nav.append(node('button',t(x)+' · '+(h.summary[x].compliant??'–')+'% · '+h.summary[x].hard_drift+' '+t('drift'),()=>panels.standards(x)));
-  request('trust','discover').catch(()=>({})).then(flags=>{
-    if(id===sequence) panels.trust.mount(nav,flags);
-  });
+  if(settings.coreUrl)nav.append(node('button',t('trust_title'),panels.trust));
   if(!h.me.permissions.includes('attention:read'))return;
   queue.append(node('h2',t('attention')));
   for(const item of h.attention){
@@ -182,7 +177,6 @@ $('form').onsubmit=e=>{
   else void task();
 };
 $('#language').onclick=()=>{locale=locale==='es'?'en':'es';localStorage.setItem('locale',locale);configure();};
-$('#roles').onchange=e=>configure(e.target.value);
 $('#help').onclick=help;
 $('#settings').onclick=settingsPanel;
 $('#history').onclick=panels.history;

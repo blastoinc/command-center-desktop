@@ -218,14 +218,14 @@ test('the Core token replaces launch sessions and stays out of IPC', async () =>
   await assert.rejects(handle('sso', 'credentials'));
 });
 
-test('a separate Core receives only the token that it issued', async () => {
+test('after Core sign-in, Worker calls use the Core token and stay on the Worker origin', async () => {
   const calls = [];
   const {sso} = fixture();
-  const api = createApiClient({origin: worker, coreOrigin: 'https://configured.example', sso,
+  const api = createApiClient({origin: worker, sso,
     fetchImpl: async (url, {headers}) => { calls.push([url.origin, headers.Authorization]); return Response.json({}); }});
   await sso.signIn(core, '');
-  await api.trust('discover');
-  assert.deepEqual(calls, [[core, 'Bearer access-1']]);
+  await api.request('GET', '/home');
+  assert.deepEqual(calls, [[new URL(worker).origin, 'Bearer access-1']]);
 });
 
 test('the Worker announces Core sign-in without receiving credentials', async () => {
@@ -247,7 +247,7 @@ test('the Worker announces Core sign-in without receiving credentials', async ()
     ['/api/auth/session', 'error'], ['/api/auth/sso/login', 'manual']]);
 });
 
-test('older Workers and the preview keep their existing sign-in', async () => {
+test('older Workers keep their existing sign-in', async () => {
   const session = randomUUID();
   const {sso} = fixture();
   const api = createApiClient({origin: worker, session, sso, fetchImpl: async (url, {headers}) =>
@@ -256,5 +256,5 @@ test('older Workers and the preview keep their existing sign-in', async () => {
   assert.equal((await handle('sso', 'status')).available, false);
   assert.equal(api.configured, true);
   assert.deepEqual(await handle('GET', '/bots'), {token: 'Bearer ' + session});
-  assert.deepEqual(await bridge({plane: {}})('sso', 'signIn', {coreUrl: core}), {available: false, signedIn: false});
+  assert.deepEqual(await bridge({})('sso', 'signIn', {coreUrl: core}), {available: false, signedIn: false});
 });

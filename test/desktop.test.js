@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {bridge,preview,badges,shortcut,deepLink,localeForOS,coreOriginForEnv}=require('../src/main');
+const {bridge,badges,shortcut,deepLink,localeForOS,coreOriginForEnv,coreDashboard}=require('../src/main');
 test('Core prefers CORE_URL and falls back to BLASTO_CORE_URL',()=>{
   const current='https://core.example',legacy='https://legacy.example';
   assert.equal(coreOriginForEnv({CORE_URL:current}),current);
@@ -9,6 +9,8 @@ test('Core prefers CORE_URL and falls back to BLASTO_CORE_URL',()=>{
   assert.equal(coreOriginForEnv({BLASTO_CORE_URL:legacy}),legacy);
   assert.equal(coreOriginForEnv({CORE_URL:'',BLASTO_CORE_URL:legacy}),legacy);
   assert.equal(coreOriginForEnv({}),undefined);
+  assert.equal(coreDashboard(current),current+'/');
+  assert.equal(coreDashboard('http://core.example'),undefined);
 });
 test('theme preference defaults to system and caches light or dark',()=>{
   const {theme}=require('../src/main');
@@ -35,6 +37,7 @@ test('settings use the OS language unless a saved preference overrides it',async
   const initial=await handle('settings',null);
   assert.equal(initial.locale,'es');
   assert.match(initial.help,/Revise/);
+  assert.deepEqual(initial.roles,[]);
   assert.equal(await handle('GET','/bots'),'es');
   assert.equal((await handle('settings','en')).locale,'en');
   assert.equal(await handle('GET','/bots'),'en');
@@ -51,18 +54,24 @@ test('shortcut, tray count, persistent notification deduplication and deep links
   update(items,{});update(items,{});update([],{});
   assert.deepEqual(counts,[4,4,0]);assert.equal(notes.length,4);
 });
-test('IPC scopes, EN/ES parity and preview',async()=>{
-  const handle=bridge({plane:preview()});
+test('IPC rejects invalid routes and opens only a configured Core dashboard',async()=>{
+  const opened=[];
+  const handle=bridge({
+    request:async()=>({}),
+    coreUrl:'https://core.example',
+    openExternal:async url=>opened.push(url)
+  });
   const en=await handle('settings','en');
-  assert.equal((await handle('GET','/home')).attention.length,1);
-  const es=await handle('settings','es',{role:'viewer'});
+  const es=await handle('settings','es');
   assert.deepEqual(Object.keys(en.labels),Object.keys(es.labels));
+  assert.equal(en.coreUrl,'https://core.example/');
   assert.match(es.help,/Revise/);
-  await assert.rejects(handle('POST','/bots/qa/action',{action:'approve'}),{status:403});
-  await handle('settings','en',{role:'team_lead'});
-  assert.equal((await handle('GET','/home')).attention.length,0);
-  await assert.rejects(handle('POST','/bots/qa/action',{action:'pause'}),{status:403});
-  const remote=bridge({request:async()=>({})});
-  await assert.rejects(remote('settings','en',{role:'owner'}));
-  await assert.rejects(remote('GET','//external'));
+  await assert.rejects(handle('GET','//external'));
+  await assert.rejects(handle('settings','en',{role:'owner'}));
+  assert.deepEqual(await handle('trust','open'),{ok:true});
+  assert.deepEqual(opened,['https://core.example/']);
+  assert.deepEqual(await handle('trust','discover'),{ok:false,code:'unavailable'});
+  const closed=bridge({request:async()=>({}),coreUrl:'http://core.example',openExternal:async()=>{}});
+  assert.equal((await closed('settings','en')).coreUrl,undefined);
+  assert.deepEqual(await closed('trust','open'),{ok:false,code:'unavailable'});
 });
