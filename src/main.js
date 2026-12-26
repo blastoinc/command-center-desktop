@@ -39,7 +39,7 @@ function iconPath(name,packaged,resourcesPath){
 }
 function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()=>{},defaultLocale='en',
   accounts,connect,accountState,qr}){
-  let locale=defaultLocale,principal;
+  let locale=defaultLocale,principal,signInTurn=0;
   async function coreOrigin(){
     if(sso?.active){
       const credentials=await sso.credentials().catch(()=>null);
@@ -75,21 +75,26 @@ function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()
           return result;
         }
         case 'signIn':{
+          const ticket=++signInTurn;
           const baseUrl=normalizeBlastoUrl(body.baseUrl);
           if(connect&&baseUrl){
             const ready=await connect(baseUrl,body.coreUrl);
+            // Cancel during Worker discovery must not open the browser afterwards.
+            if(ticket!==signInTurn) return {ok:false,code:'cancelled'};
             if(!ready.ok) return ready;
             return sso.signIn(ready.coreUrl,languages[locale].sso_return,ready.commit);
           }
           return sso.signIn(body.coreUrl,languages[locale].sso_return);
         }
         case 'signOut': return sso.signOut();
-        case 'cancel': sso.cancel();qr?.cancel();return {ok:true};
+        case 'cancel': signInTurn++;sso.cancel();qr?.cancel();return {ok:true};
         case 'qrStart':{
           if(!qr||!connect) return {ok:false,code:'failed'};
+          const ticket=++signInTurn;
           const baseUrl=normalizeBlastoUrl(body.baseUrl);
           if(!baseUrl) return {ok:false,code:'invalid_url'};
           const ready=await connect(baseUrl,body.coreUrl);
+          if(ticket!==signInTurn) return {ok:false,code:'cancelled'};
           if(!ready.ok) return ready;
           try{return await qr.start({mode:'approve',coreUrl:ready.coreUrl,baseUrl});}
           catch{return {ok:false,code:'failed'};}
@@ -103,7 +108,7 @@ function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()
             return safe;
           }catch{return {ok:false,code:'failed'};}
         }
-        case 'qrCancel': qr?.cancel();return {ok:true};
+        case 'qrCancel': signInTurn++;qr?.cancel();return {ok:true};
         default: throw Error();
       }
     }
@@ -175,9 +180,21 @@ function launch(e){
   const accounts=createSharedAccounts();
   const qr=createQrLogin({clientId:process.env.BLASTO_CORE_CLIENT_ID||undefined});
   let currentBaseUrl=origin,currentAccountId=null,applying=false;
+  const sharedTokens=current=>{
+    // Restore updates the session before currentAccountId, so skip adoption until that account is current.
+    if(applying||!currentAccountId) return;
+    try{
+      const account=accounts.load().store.accounts.find(item=>item.id===currentAccountId);
+      if(!account?.tokens?.accessToken) return;
+      // Adopt only when another app already wrote a different grant for this same account.
+      if(account.tokens.accessToken===current.accessToken&&(account.tokens.refreshToken||'')===(current.refreshToken||'')) return;
+      return account.tokens;
+    }catch{/* Keep the in-memory session if the shared store cannot be read. */}
+  };
   const sso=createCoreSso({openExternal:url=>e.shell.openExternal(url),
     clientId:process.env.BLASTO_CORE_CLIENT_ID||undefined,
     onChange:signedIn=>sessionChanged(signedIn),
+    sharedTokens,
     onSession:snapshot=>{
       if(applying) return;
       if(!snapshot){

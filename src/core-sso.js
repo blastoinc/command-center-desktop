@@ -118,7 +118,8 @@ async function listen({state, signal, message}) {
 
 // Tokens stay in main-process memory. The browser keeps the Core session that Blasto apps share.
 function createCoreSso({openExternal, clientId = contract.clientId, onChange = () => {}, onSession = () => {},
-  fetchImpl = fetch, now = Date.now, timeout = 300000}) {
+  fetchImpl = fetch, now = Date.now, timeout = 300000, sharedTokens}) {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   let session, pending, active = false;
 
   const within = signal => AbortSignal.any([AbortSignal.timeout(15000), ...(signal ? [signal] : [])]);
@@ -238,8 +239,28 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     pending?.abort(new SsoError('cancelled'));
   }
 
+  // Another Blasto app may already have rotated this refresh token in the shared store.
+  async function adoptShared(current) {
+    if (!sharedTokens || session !== current) return false;
+    const next = await sharedTokens(current);
+    if (!next?.accessToken || session !== current) return false;
+    if (next.accessToken === current.accessToken && (next.refreshToken || '') === (current.refreshToken || '')) return false;
+    const expiresAt = Number(next.expiresAt) || current.expiresAt;
+    const lifetime = Math.max(expiresAt - now(), 0);
+    Object.assign(current, {
+      accessToken: next.accessToken,
+      refreshToken: next.refreshToken || current.refreshToken,
+      expiresAt,
+      refreshAt: now() + lifetime - Math.min(60000, Math.max(lifetime, 1) / 2),
+      ...(next.idToken && {idToken: next.idToken})
+    });
+    onSession(snapshot());
+    return true;
+  }
+
   async function renew(current) {
     if (!current.refreshToken && now() < current.expiresAt) return;
+    if (await adoptShared(current)) return;
     try {
       check(current.refreshToken, 'expired');
       const next = await exchange(current.metadata,
@@ -252,8 +273,15 @@ function createCoreSso({openExternal, clientId = contract.clientId, onChange = (
     } catch (error) {
       if (session !== current) return;
       // Core refuses the grant once the person signs out in any Blasto app. Keep it through an outage.
-      if (error.code === 'expired') update(undefined);
-      else if (now() >= current.expiresAt) throw error;
+      if (error.code === 'expired') {
+        if (await adoptShared(current)) return;
+        // The other app may still be writing the tokens it just received.
+        for (let i = 0; i < 10 && session === current; i++) {
+          await wait(50);
+          if (await adoptShared(current)) return;
+        }
+        if (session === current) update(undefined);
+      } else if (now() >= current.expiresAt) throw error;
     }
   }
 
