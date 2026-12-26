@@ -227,3 +227,34 @@ test('an account removed in another app closes even when the next one cannot ope
   assert.equal((await control('accounts','restore')).ok,true);
   assert.equal((await control('sso','status')).signedIn,true);
 });
+
+test('an account that cannot be saved stays open and signs out without touching the saved ones',async t=>{
+  const {control,store}=await start(t);
+  const ids=()=>store.snapshot().accounts.map(account=>account.id).sort();
+  const saved=ids();
+  assert.equal((await control('sso','status')).unsaved,undefined);
+  assert.equal((await control('sso','qrStart',{baseUrl:'three.example',coreUrl:'https://core-three.example'})).ok,true);
+  const disk=t.mock.method(fs,'renameSync',()=>{throw Error('disk full');});
+  assert.equal((await control('sso','qrPoll')).status,'approved');
+  const status=await control('sso','status');
+  assert.equal(status.signedIn,true);
+  assert.equal(status.unsaved.email,'three@example.com');
+  assert.equal(status.unsaved.baseUrl,'https://three.example');
+  assert.ok(!JSON.stringify(status).includes('three-token'));
+  // Focusing the window restores the shared account, which must not replace this session.
+  await control('accounts','restore');
+  assert.equal((await control('sso','status')).unsaved.email,'three@example.com');
+  disk.mock.restore();
+  assert.equal((await control('accounts','signOut')).ok,true);
+  assert.deepEqual(ids(),saved);
+  assert.equal((await control('sso','status')).unsaved,undefined);
+});
+
+test('signing out reports an account that could not be removed from this computer',async t=>{
+  const {control,store}=await start(t);
+  const disk=t.mock.method(fs,'renameSync',()=>{throw Error('disk full');});
+  assert.deepEqual(await control('accounts','signOut'),{ok:false,code:'sign_out'});
+  assert.equal((await control('sso','status')).signedIn,false);
+  disk.mock.restore();
+  assert.equal(store.snapshot().accounts.length,2);
+});

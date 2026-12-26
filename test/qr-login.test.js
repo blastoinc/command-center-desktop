@@ -210,3 +210,28 @@ test('a QR code that was replaced or cancelled while Core made it is dropped',as
   assert.deepEqual(await last,{ok:false,code:'cancelled'});
   assert.equal(qr.current(),null);
 });
+
+test('a slow QR request never ends the newer code, and a browser sign-in replaces it',async()=>{
+  const waiting=[];
+  const qr=createQrLogin({fetchImpl:()=>new Promise(resolve=>waiting.push(id=>
+    resolve(Response.json({challengeId:id,pollToken:'poll-'+id,expiresIn:60}))))});
+  const until=async count=>{while(waiting.length<count)await new Promise(resolve=>setImmediate(resolve));};
+  const handle=bridge({request:async()=>({}),qr,connect:async()=>({ok:true,coreUrl:'https://core.example'}),
+    sso:{signedIn:false,signIn:async()=>({ok:true}),cancel(){}}});
+  const begin=()=>handle('sso','qrStart',{baseUrl:'command.example'});
+  const first=begin();
+  await until(1);
+  const second=begin();
+  await until(2);
+  waiting[1]('chal-2');
+  assert.equal((await second).ok,true);
+  waiting[0]('chal-1');
+  assert.deepEqual(await first,{ok:false,code:'cancelled'});
+  assert.match(qr.current().qr,/challenge=chal-2/);
+  const third=begin();
+  await until(3);
+  assert.equal((await handle('sso','signIn',{baseUrl:'command.example'})).ok,true);
+  waiting[2]('chal-3');
+  assert.deepEqual(await third,{ok:false,code:'cancelled'});
+  assert.equal(qr.current(),null);
+});

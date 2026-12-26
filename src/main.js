@@ -78,11 +78,17 @@ function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()
         case 'status':{
           const status=discoverSso?await discoverSso(locale):{available:true};
           const result={available:Boolean(status.available||connect),signedIn:sso.signedIn,coreUrl:status.coreUrl||coreUrl};
-          if(accountState) result.baseUrl=accountState().baseUrl;
+          if(accountState){
+            const {baseUrl,unsaved}=accountState();
+            result.baseUrl=baseUrl;
+            if(unsaved) result.unsaved=unsaved;
+          }
           return result;
         }
         case 'signIn':{
           const ticket=++signInTurn;
+          // A browser sign-in replaces a QR code, even one that Core is still making.
+          qr?.cancel();
           if(connect){
             const baseUrl=normalizeBlastoUrl(body.baseUrl);
             // A self-hosted sign-in must name a valid Worker. Do not keep the previous one.
@@ -109,7 +115,8 @@ function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()
           if(!ready.ok) return ready;
           try{
             const started=await qr.start({mode:'approve',coreUrl:ready.coreUrl,baseUrl});
-            if(ticket!==signInTurn){qr.cancel();return {ok:false,code:'cancelled'};}
+            // Whatever replaced this code already dropped it. Cancelling here would end the newer code.
+            if(ticket!==signInTurn) return {ok:false,code:'cancelled'};
             qrTicket=ticket;
             return started;
           }catch{return {ok:false,code:'failed'};}
@@ -212,6 +219,11 @@ function launch(e){
       return {...account.tokens,clientId:account.clientId};
     }catch{/* Keep the in-memory session if the shared store cannot be read. */}
   };
+  // A session that cannot be saved stays open without an account ID, so signing out never removes another account.
+  function remember(entry,options){
+    try{currentAccountId=accounts.upsert(entry,options).id;}
+    catch{if(currentAccountId!==accountId(entry.baseUrl,entry.email||entry.subject)) currentAccountId=null;}
+  }
   const sso=createCoreSso({openExternal:url=>e.shell.openExternal(url),
     clientId:process.env.BLASTO_CORE_CLIENT_ID||undefined,
     onChange:signedIn=>sessionChanged(signedIn),
@@ -226,15 +238,12 @@ function launch(e){
         return;
       }
       if(!currentBaseUrl) return;
-      try{
-        // Renewing the open account in the background must not undo an account switch made in another app.
-        const renewed=currentAccountId===accountId(currentBaseUrl,snapshot.email||snapshot.subject);
-        const saved=accounts.upsert({
-          baseUrl:currentBaseUrl,coreUrl:snapshot.coreUrl,clientId:snapshot.clientId,email:snapshot.email,subject:snapshot.subject,
-          displayName:snapshot.displayName,avatarUrl:snapshot.avatarUrl,tokens:snapshot.tokens
-        },{activate:!renewed});
-        currentAccountId=saved.id;
-      }catch{/* Keep the in-memory session if the shared store cannot be written. */}
+      // Renewing the open account in the background must not undo an account switch made in another app.
+      const renewed=currentAccountId===accountId(currentBaseUrl,snapshot.email||snapshot.subject);
+      remember({
+        baseUrl:currentBaseUrl,coreUrl:snapshot.coreUrl,clientId:snapshot.clientId,email:snapshot.email,subject:snapshot.subject,
+        displayName:snapshot.displayName,avatarUrl:snapshot.avatarUrl,tokens:snapshot.tokens
+      },{activate:!renewed});
     }});
   const api=createApiClient({origin,localMode,
     onSwitcher:state=>win?.webContents.send('switcher',state),session:process.env.COMMAND_CENTER_SESSION,sso});
@@ -284,8 +293,17 @@ function launch(e){
       return {ok:true};
     }finally{applying=false;}
   }
-  const accountState=Object.assign(()=>({baseUrl:currentBaseUrl,coreUrl:sso.snapshot()?.coreUrl||coreUrl,id:currentAccountId}),{
+  // Names an open session that the shared store does not hold, so the account menu can still sign it out.
+  function unsavedAccount(){
+    if(applying||currentAccountId||!sso.signedIn) return;
+    const {email='',displayName='',avatarUrl=''}=sso.snapshot()||{};
+    return {email,displayName,avatarUrl,baseUrl:currentBaseUrl};
+  }
+  const accountState=Object.assign(()=>({baseUrl:currentBaseUrl,coreUrl:sso.snapshot()?.coreUrl||coreUrl,id:currentAccountId,
+    unsaved:unsavedAccount()}),{
     async restore(){
+      // The store does not know this session, so another saved account must not quietly take its place.
+      if(unsavedAccount()) return {ok:true,unchanged:true};
       const account=accounts.active();
       // Another app signed out of the open account. End its session even if the next account cannot open.
       const removed=Boolean(currentAccountId)&&!accounts.load().store.accounts.some(item=>item.id===currentAccountId);
@@ -306,13 +324,16 @@ function launch(e){
       return applyAccount(account);
     },
     async signOutCurrent(){
-      const id=currentAccountId||accounts.snapshot().activeAccountId;
+      let id=currentAccountId,removed=true,next;
+      if(!id&&!sso.signedIn) id=accounts.snapshot().activeAccountId;
       // End this session on Core before another saved account takes its place.
       const ending=sso.signOut();
       currentAccountId=null;
-      if(id) accounts.remove(id);
+      try{if(id) accounts.remove(id);}catch{removed=false;}
       const result=await ending;
-      const next=accounts.active();
+      // The account is still saved, so opening the next one could sign the same person in again.
+      if(!removed) return {ok:false,code:'sign_out'};
+      try{next=accounts.active();}catch{/* No other account can be read. */}
       if(!next) return result;
       const applied=await applyAccount(next);
       return result.ok?applied:result;
@@ -343,12 +364,11 @@ function launch(e){
           avatarUrl:result.profile?.avatarUrl,subject:result.profile?.subject,tokens:result.tokens
         },()=>useOrigin(baseUrl));
         if(!restored.ok) return restored;
-        const saved=accounts.upsert({
+        remember({
           baseUrl,coreUrl:result.coreUrl,clientId:sso.snapshot()?.clientId,email:result.profile?.email,
           subject:result.profile?.subject||(result.profile?.email?undefined:'signed-in'),
           displayName:result.profile?.displayName,avatarUrl:result.profile?.avatarUrl,tokens:result.tokens
         });
-        currentAccountId=saved.id;
         return {ok:true,status:'approved'};
       }catch{return {ok:false,code:'failed'};}
       finally{applying=completingQr=false;}

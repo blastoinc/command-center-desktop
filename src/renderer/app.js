@@ -83,11 +83,12 @@ function closeAccountMenu(){
   menu.hidden=true;
   button.setAttribute('aria-expanded','false');
 }
-async function renderAccountSwitcher(){
+// The unsaved account is an open session that could not be written to the shared store.
+async function renderAccountSwitcher(unsaved){
   const root=$('#account'),button=$('#account-button'),menu=$('#account-menu');
   const state=await accounts?.('status').catch(()=>({accounts:[]}))||{accounts:[]};
-  const signedIn=Boolean(home)||state.accounts.length>0&&!addingAccount;
-  const active=state.accounts.find(account=>account.id===state.activeAccountId)||state.accounts[0];
+  const signedIn=Boolean(home)||(state.accounts.length>0||Boolean(unsaved))&&!addingAccount;
+  const active=unsaved||state.accounts.find(account=>account.id===state.activeAccountId)||state.accounts[0];
   // Panels keep the previous Worker's records. Close them when the open account changes.
   if(shownAccount&&state.activeAccountId&&shownAccount!==state.activeAccountId)panels.close();
   if(state.activeAccountId)shownAccount=state.activeAccountId;
@@ -148,8 +149,13 @@ function fillAccountMenu(state,active){
   const add=node('button',t('sso_addAccount'),async()=>{
     closeAccountMenu();
     addingAccount=true;
+    // The dashboard buttons need the records that are cleared here, so remove them and drop a refresh still drawing them.
+    sequence++;
     home=null;
     loginError='';
+    panels.close();
+    clearDashboard();
+    await renderAccountSwitcher();
     await renderLogin();
   });
   add.className='account-row';
@@ -387,9 +393,14 @@ async function renderLogin(retry){
   queue.replaceChildren(card);
   url.focus();
 }
+function clearDashboard(){
+  $('#identity').textContent='';
+  $('nav').replaceChildren();$('#notice').replaceChildren();
+  $('form').hidden=true;
+}
 async function account(){
   const state=await sso('status').catch(()=>({}));
-  await renderAccountSwitcher();
+  await renderAccountSwitcher(state.unsaved);
   return state;
 }
 async function configure(){
@@ -417,10 +428,9 @@ async function refresh(background){
     if(id!==sequence)return;
     if(background===true&&!home&&$('#queue form.signin'))return;
     if(home)panels.close();
-    home=null;$('#identity').textContent='';
+    home=null;
+    clearDashboard();
     const state=await account();
-    $('nav').replaceChildren();$('#notice').replaceChildren();
-    $('form').hidden=true;
     if(qrActive)return;
     if(addingAccount||!state?.signedIn){
       const saved=await accounts?.('status').catch(()=>({accounts:[]}));

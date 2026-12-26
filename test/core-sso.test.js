@@ -274,7 +274,8 @@ test('cancel during Worker discovery does not start browser or QR sign-in', asyn
   await handle('sso', 'qrCancel');
   release();
   assert.deepEqual(await qr, {ok: false, code: 'cancelled'});
-  assert.deepEqual(started, ['cancel', 'qrCancel', 'cancel', 'qrCancel']);
+  // A browser sign-in drops an open QR code first. Neither sign-in starts after its cancel.
+  assert.deepEqual(started, ['qrCancel', 'cancel', 'qrCancel', 'cancel', 'qrCancel']);
 });
 
 test('starting a QR code ends a browser sign-in that is still open', async () => {
