@@ -24,12 +24,23 @@
     const lang=String(value??'').trim();
     return /^[\w+-]+$/.test(lang)?' class="language-'+lang+'"':'';
   }
-  function trimBareUrl(href){
-    let cleaned=String(href).replace(/[.,;:!?*_~]+$/,'');
+  // The emphasis marks that the text before an address opened and has not closed.
+  function openMarks(before){
+    const count=pattern=>(before.match(pattern)||[]).length;
+    return ['*','_','~'].filter(mark=>{
+      const run='\\'+mark+'+';
+      return count(new RegExp('(?:^|[\\s(*_~])'+run+'(?=[^\\s*_~])','g'))>
+        count(new RegExp('[^\\s*_~]'+run+'(?=$|[^\\w*_~])','g'));
+    }).join('');
+  }
+  function trimBareUrl(href,before){
+    const marks=/[*_~][).,;:!?]*$/.test(href)?openMarks(before):'';
+    const outside=new RegExp('[.,;:!?'+marks+']+$');
+    let cleaned=String(href).replace(outside,'');
     while(cleaned.endsWith(')')){
       const open=(cleaned.match(/\(/g)||[]).length;
       const close=(cleaned.match(/\)/g)||[]).length;
-      if(close>open) cleaned=cleaned.slice(0,-1).replace(/[.,;:!?*_~]+$/,'');
+      if(close>open) cleaned=cleaned.slice(0,-1).replace(outside,'');
       else break;
     }
     return cleaned;
@@ -72,8 +83,8 @@
       return '\u0000C'+(codes.length-1)+'\u0000';
     });
     value=extractLinks(value,links);
-    if(!nested) value=value.replace(/(^|[\s(])((?:https?:\/\/|mailto:)[^\s<]+)/gi,(all,lead,href)=>{
-      const cleaned=trimBareUrl(href);
+    if(!nested) value=value.replace(/(^|[\s(])((?:https?:\/\/|mailto:)[^\s<]+)/gi,(all,lead,href,at,whole)=>{
+      const cleaned=trimBareUrl(href,whole.slice(0,at+lead.length));
       const safe=safeHref(cleaned);
       if(!safe) return all;
       links.push({label:cleaned,href:safe});

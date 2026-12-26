@@ -169,3 +169,10 @@ test('Emphasis around a bare address stays out of the link',()=>{
   for(const [mark,tag] of [['**','strong'],['__','strong'],['*','em'],['_','em'],['~~','del']])
     assert.equal(renderMarkdown(mark+'Visit https://example.org/a'+mark+', then'),'<p><'+tag+'>Visit '+link+'</'+tag+'>, then</p>');
 });
+
+test('A bare address keeps its own last character unless emphasis is open',()=>{
+  for(const url of ['https://example.org/user_','https://example.org/~','https://example.org/a*'])
+    assert.ok(renderMarkdown('See '+url+' now').includes('>'+url+'</a> now'),url);
+  assert.ok(renderMarkdown('**Bold** then https://example.org/user_.').includes('>https://example.org/user_</a>.'));
+  assert.ok(renderMarkdown('**Visit https://example.org/a**').startsWith('<p><strong>Visit <a '));
+});
