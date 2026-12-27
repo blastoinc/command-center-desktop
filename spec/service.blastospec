@@ -18,6 +18,7 @@
     "web": {"name":"Command Center Web","platforms":["Browser"],"runtime":"Cloudflare Workers"}
   },
   "distribution": {
+    "downloads": {"address": "https://downloads.blasto.dev/command-center-desktop/", "source": "published GitHub Release, signature and checksums verified", "versions": "v<version>/ is immutable", "latest": ["latest/Command-Center-mac-arm64.dmg", "latest/Command-Center-windows-x64.exe", "latest/Command-Center-linux-x64.AppImage", "latest/Command-Center-linux-x64.deb"], "rule": "blasto.dev links to the names under latest/. Never rename them."},
     "contents": "compiled-only",
     "entry": "dist-app/main.js",
     "minified": true,
