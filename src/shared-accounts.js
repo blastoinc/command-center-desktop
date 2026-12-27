@@ -163,7 +163,13 @@ function loadKey(file) {
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
   }
-  const key = fs.readFileSync(file);
+  // Another Blasto app that starts for the first time may have created the file but not filled it yet.
+  const until = Math.min(Date.now(), fs.statSync(file).mtimeMs) + 5000;
+  let key = fs.readFileSync(file);
+  while (key.length < 32 && Date.now() < until) {
+    sleep(20);
+    key = fs.readFileSync(file);
+  }
   if (key.length !== 32) throw Error('invalid');
   chmodIfNeeded(file, FILE_MODE);
   return key;

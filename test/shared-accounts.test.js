@@ -215,3 +215,28 @@ test('signing out cancels an account restore that is still discovering Core',asy
   assert.deepEqual(await restoring,{ok:false,code:'cancelled'});
   assert.equal(sso.signedIn,false);
 });
+
+test('a key file that another app is still writing is waited for, but not one it abandoned', t => {
+  const dir = path.dirname(tempStore(t).file)
+  const file = path.join(dir, 'shared-accounts.json'), keyFile = path.join(dir, 'shared-accounts.key')
+  const open = () => createSharedAccounts({env: {BLASTO_SHARED_ACCOUNTS_PATH: file}})
+  const account = {
+    baseUrl: 'https://one.example.test', coreUrl: 'https://core.example.test', email: 'ada@example.test', sub: 'ada',
+    subject: 'ada', id: 'https://one.example.test|ada@example.test', tokens: { accessToken: 'one', refreshToken: 'two', expiresAt: Date.now() }
+  }
+  const key = require('node:crypto').randomBytes(32)
+  fs.writeFileSync(keyFile, '')
+  const writer = require('node:child_process').spawn(process.execPath,
+    ['-e', "setTimeout(() => require('node:fs').writeFileSync(process.argv[1], Buffer.from(process.argv[2], 'hex')), 100)",
+      keyFile, key.toString('hex')])
+  t.after(() => writer.kill())
+  open().upsert(account)
+  assert.deepEqual(fs.readFileSync(keyFile), key)
+  assert.equal(open().active().tokens.accessToken, 'one')
+  fs.writeFileSync(keyFile, '')
+  const old = new Date(Date.now() - 60000)
+  fs.utimesSync(keyFile, old, old)
+  const started = Date.now()
+  assert.throws(() => open().upsert(account))
+  assert.ok(Date.now() - started < 4000)
+})
