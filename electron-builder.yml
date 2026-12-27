@@ -2,6 +2,8 @@ appId: dev.blasto.command.center
 productName: Command Center
 asar: true
 icon: packaging/icon.png
+# GitHub Releases replace spaces in file names, which would break the checksums.
+artifactName: "Command-Center-${version}-${os}-${arch}.${ext}"
 extraResources:
   - from: packaging/icon.png
     to: icon.png

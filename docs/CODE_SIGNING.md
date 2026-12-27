@@ -81,7 +81,7 @@ gh secret set LINUX_GPG_FINGERPRINT -R $R --body "$FPR"
 3. Back up the private key, the passphrase and the revocation certificate offline. GPG stores the certificate in `~/.gnupg/openpgp-revocs.d/`.
 4. Extend the expiry with `gpg --quick-set-expire "$FPR" 2y` before it runs out. Then update `LINUX_GPG_PRIVATE_KEY` and publish the public key again.
 
-The build writes a detached armored signature next to each package, such as `command-center-desktop_1.0.0_amd64.deb.asc`. It also writes `SHA256SUMS`, `SHA256SUMS.asc` and the public key, `blasto-release-key.asc`. It checks each signature against `LINUX_GPG_FINGERPRINT`.
+The build writes a detached armored signature next to each package, such as `Command-Center-1.0.0-linux-amd64.deb.asc`. It also writes `SHA256SUMS`, `SHA256SUMS.asc` and the public key, `blasto-release-key.asc`. It checks each signature against `LINUX_GPG_FINGERPRINT`.
 
 AppImage and `dpkg` do not check these signatures on their own. Customers verify them with the commands in [distribution](distribution.md#verify-a-download).
 
