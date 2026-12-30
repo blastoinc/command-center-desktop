@@ -175,7 +175,7 @@ function bridge({switcher,request,sso,discoverSso,coreUrl,openExternal,notify=()
     if(route==='/home'){
       const key=JSON.stringify([result.me,result.modules]);
       if(principal!==undefined&&principal!==key){
-        if(!switcher?.state().suspended)switcher?.clear();
+        switcher?.clear();
         void switcher?.refresh(locale);
       }
       principal=key;

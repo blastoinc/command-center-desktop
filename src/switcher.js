@@ -3,7 +3,7 @@ const {execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const {foregroundThrottleMs}=require('../contracts/api-v1.json').switcher;
 const names={'command-center':'Command Center',core:'Blasto Core',vibe:'Blasto Vibe',
-  pulse:'Blasto Pulse',bots:'Blasto Bots',admin:'Blasto Admin'};
+  pulse:'Blasto Pulse',bots:'Blasto Bots'};
 
 function validOrigin(value,local=false){
   if(typeof value!=='string'||/[\s\x00-\x1f\x7f\\%]/.test(value)||
@@ -27,19 +27,21 @@ function incomingOrigin(link,local){
 }
 
 function parseSwitcher(data,local){
-  const block=data?.switcher,apps=block?.entitled_apps;
+  const block=data?.switcher,listed=block?.entitled_apps;
   if(data?.api_version!=='1'||block?.current_app!=='command-center'||Object.keys(block).length!==3||
-    !Number.isSafeInteger(block.revision)||block.revision<0||!Array.isArray(apps)||apps.length>6)return;
+    !Number.isSafeInteger(block.revision)||block.revision<0||!Array.isArray(listed))return;
+  // Older workspaces still list Blasto Admin, which no longer exists.
+  const apps=listed.filter(app=>app?.id!=='admin');
   const seen=new Set();
   for(const app of apps){
     const id=app?.id;
     if(typeof id!=='string'||!Object.hasOwn(names,id)||seen.has(id)||Object.keys(app).length!==6||
       app.name!==names[id]||app.icon_key!==id||typeof app.sso_handoff!=='boolean'||
-      app.uri_scheme!==(['core','admin'].includes(id)?null:'blasto-'+id+'://')||
+      app.uri_scheme!==(id==='core'?null:'blasto-'+id+'://')||
       !validOrigin(app.web_url,local))return;
     seen.add(id);
   }
-  return block;
+  return {...block,entitled_apps:apps};
 }
 
 async function installed(scheme,app,platform=process.platform,run=promisify(execFile)){
@@ -52,22 +54,14 @@ async function installed(scheme,app,platform=process.platform,run=promisify(exec
 
 // A client belongs to one Worker origin. Discard in-flight reads on identity changes.
 function createSwitcher(load,changed,local=false){
-  let block,generation=0,last=-Infinity,suspended=false,renew,localMode=Boolean(local);
+  let block,generation=0,last=-Infinity,localMode=Boolean(local);
   function state(){
-    return {suspended,canRenew:Boolean(renew),apps:(block?.entitled_apps||[]).map(({id,name})=>({id,name}))};
+    return {apps:(block?.entitled_apps||[]).map(({id,name})=>({id,name}))};
   }
-  function clear(locked=false,url){
+  function clear(){
     generation++;
     block=undefined;
     last=-Infinity;
-    suspended=locked;
-    renew=undefined;
-    if(locked&&typeof url==='string'){
-      try{
-        const parsed=new URL(url);
-        if(parsed.protocol==='https:'&&!parsed.username&&!parsed.password&&validOrigin(parsed.origin))renew=parsed.href;
-      }catch{/* Keep the renewal notice without a link. */}
-    }
     changed(state());
   }
   async function refresh(locale,foreground=false){
@@ -81,17 +75,15 @@ function createSwitcher(load,changed,local=false){
     if(next&&block&&next.revision<block.revision)return;
     // Keep pending probes valid when an SSE refresh returns the same assignments.
     if(!block||JSON.stringify(next)!==JSON.stringify(block))block=next;
-    if(block){suspended=false;renew=undefined;}
     changed(state());
   }
   async function open(id,{app,shell},probe=installed){
-    if(suspended&&id==='renew'&&renew){await shell.openExternal(renew);return true;}
     const rows=block?.entitled_apps;
-    if(suspended||!rows||rows.length<2||id==='command-center')return false;
+    if(!rows||rows.length<2||id==='command-center')return false;
     const target=rows.find(row=>row.id===id);
     if(!target)return false;
     const {uri_scheme,web_url}=target;
-    const active=()=>rows===block?.entitled_apps&&!suspended;
+    const active=()=>rows===block?.entitled_apps;
     if(uri_scheme)try{
       if(await probe(uri_scheme,app)&&active()){
         await shell.openExternal(uri_scheme+'open?origin='+encodeURIComponent(web_url));

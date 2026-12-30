@@ -17,17 +17,12 @@ function createAppSwitcher(root,t,center){
     if(previous===key)return;
     previous=key;
     dispose();
-    const {apps,suspended,canRenew}=state;
-    const multi=!suspended&&apps.length>1;
+    const {apps}=state;
+    const multi=apps.length>1;
     const trigger=multi?element('button',{type:'button','aria-haspopup':'menu','aria-expanded':false,
       'aria-controls':'blasto-app-switcher-menu','aria-label':t('switcher_aria_label')}):element('div');
     trigger.className='app-brand';
     root.replaceChildren(brand(trigger,current,'Command Center'));
-    const billing=document.querySelector('#billing');
-    billing.hidden=!suspended;
-    document.querySelector('main').hidden=Boolean(suspended);
-    document.querySelector('aside').inert=Boolean(suspended);
-    billing.replaceChildren();
     const error=element('div',{role:'alert',class:'switch-error'});
     root.append(error);
     async function launch(id){
@@ -35,14 +30,6 @@ function createAppSwitcher(root,t,center){
         const retry=element('button',{},t('switcher_retry'));
         retry.onclick=()=>{error.replaceChildren();launch(id);};
         error.replaceChildren(t('switcher_error'),retry);
-      }
-    }
-    if(suspended){
-      billing.append(element('h2',{},t('billingTitle')),element('p',{},t('billingBody')));
-      if(canRenew){
-        const renew=element('button',{},t('billingRenew'));
-        renew.onclick=()=>launch('renew');
-        billing.append(renew);
       }
     }
     if(!multi)return;

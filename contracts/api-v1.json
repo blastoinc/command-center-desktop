@@ -15,7 +15,7 @@
     "contract": "app-switcher-v1", "current_app": "command-center",
     "source": "/api/entitlements", "fallback": "/api/app-switcher",
     "deterministic": true, "foregroundThrottleMs": 60000,
-    "cache": "Worker origin and active principal in main memory. Clear on logout and suspension.",
+    "cache": "Worker origin and active principal in main memory. Clear on logout and refusals. Every app is free, so show each one that the Worker lists, except the retired Blasto Admin row from an older Worker.",
     "navigation": "Server order, static below two apps, local quick jump, native probe with browser fallback. Incoming links must match the configured origin."
   },
   "sso": {

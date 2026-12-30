@@ -2,6 +2,10 @@
 
 Command Center is the Electron app for macOS, Windows, and Linux. It shows a workspace's bots, standards, and pending approvals. The desktop client uses the same Worker API as Command Center Mobile and Command Center Web.
 
+Command Center is free, with no license key, plan or limit. AI providers and hosting companies may still charge you for what your workspace uses.
+
+Download it from [blasto.dev/download](https://blasto.dev/download/) or the [latest GitHub Release](https://github.com/blastoinc/command-center-desktop/releases/latest). See [how versions are published](docs/distribution.md). The app does not update itself.
+
 ## Connected mode
 
 The signed-out screen asks for one self-hosted **Blasto URL**. Bare hostnames become `https://`. `http://localhost` and `http://127.0.0.1` are allowed. Command Center never fills in a hosted Blasto address. The last entered URL is remembered on this device.

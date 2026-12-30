@@ -18,7 +18,7 @@
     "web": {"name":"Command Center Web","platforms":["Browser"],"runtime":"Cloudflare Workers"}
   },
   "distribution": {
-    "downloads": {"address": "https://downloads.blasto.dev/command-center-desktop/", "source": "published GitHub Release, signature and checksums verified", "versions": "v<version>/ is immutable", "latest": ["latest/Command-Center-mac-arm64.dmg", "latest/Command-Center-windows-x64.exe", "latest/Command-Center-linux-x64.AppImage", "latest/Command-Center-linux-x64.deb"], "rule": "blasto.dev links to the names under latest/. Never rename them."},
+    "downloads": {"address": "https://github.com/blastoinc/command-center-desktop/releases/latest/download/", "source": "The latest published GitHub Release. The repository has to be public.", "versions": "https://github.com/blastoinc/command-center-desktop/releases/download/v<version>/. Files of a signed release never change.", "latest": ["Command-Center-mac-arm64.dmg", "Command-Center-windows-x64.exe", "Command-Center-linux-x64.AppImage", "Command-Center-linux-x64.deb"], "checksums": ["SHA256SUMS", "SHA256SUMS.asc"], "rule": "Every release holds signed copies of its packages under these names, because blasto.dev links to them. Never rename them."},
     "contents": "compiled-only",
     "entry": "dist-app/main.js",
     "minified": true,
@@ -41,7 +41,7 @@
     "contract": "app-switcher-v1", "current_app": "command-center",
     "source": "/api/entitlements", "fallback": "/api/app-switcher",
     "deterministic": true, "foregroundThrottleMs": 60000,
-    "cache": "Worker origin and active principal in main memory. Clear on logout and suspension.",
+    "cache": "Worker origin and active principal in main memory. Clear on logout and refusals. Every app is free, so show each one that the Worker lists, except the retired Blasto Admin row from an older Worker.",
     "navigation": "Server order, static below two apps, local quick jump, native probe with browser fallback. Incoming links must match the configured origin."
   },
   "sso": {

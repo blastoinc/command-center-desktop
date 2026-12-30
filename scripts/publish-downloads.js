@@ -1,14 +1,15 @@
-// Signs the checksums of a release and publishes it at https://downloads.blasto.dev. docs/distribution.md explains the steps.
+// Signs the checksums of a release, checks it before it is published and tries its public links. docs/distribution.md
+// explains the steps.
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 const { execFileSync, spawnSync } = require('node:child_process')
+const { setTimeout: wait } = require('node:timers/promises')
 
-const bucket = 'blasto-downloads'
-const site = 'https://downloads.blasto.dev'
-const folder = 'command-center-desktop'
-// blasto.dev links to these names, so a new version needs no change there. Never rename one.
+const site = 'https://github.com/blastoinc/command-center-desktop/releases'
+// Each release also holds its packages under these names. blasto.dev links to them, so a new version needs no change
+// there. Never rename one.
 const latest = version => ({
   'Command-Center-mac-arm64.dmg': `Command-Center-${version}-mac-arm64.dmg`,
   'Command-Center-windows-x64.exe': `Command-Center-${version}-win-x64.exe`,
@@ -58,103 +59,86 @@ function verify(dir, names, fingerprint) {
   })
 }
 
-function requireFiles(names, version) {
+function requireVersion(version) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Enter a version such as 1.0.0')
+}
+
+function requireFiles(names, version) {
+  requireVersion(version)
   for (const name of [...Object.values(latest(version)), ...feeds])
     if (!names.includes(name)) throw Error('The release has no ' + name)
 }
 
-// The signed build covers only the Linux packages with checksums. This covers every file.
+// The signed build covers only the Linux packages with checksums. This covers every file, and the copies for the
+// download links, because a signed release never changes.
 function checksums(dir, version, env = process.env) {
   const fingerprint = fingerprintOf(env)
-  const names = fs.readdirSync(dir).filter(name => name !== SUMS && name !== SUMS + '.asc').sort()
+  const copies = latest(version)
+  const names = fs.readdirSync(dir).filter(name => name !== SUMS && name !== SUMS + '.asc' && !(name in copies))
   requireFiles(names, version)
   verify(dir, names.filter(name => /\.(AppImage|deb)$/.test(name)), fingerprint)
+  for (const [name, source] of Object.entries(copies)) fs.copyFileSync(path.join(dir, source), path.join(dir, name))
   const sums = path.join(dir, SUMS)
-  fs.writeFileSync(sums, names.map(name => `${digest(path.join(dir, name))}  ${name}\n`).join(''))
+  fs.writeFileSync(sums, [...names, ...Object.keys(copies)].sort().map(name => `${digest(path.join(dir, name))}  ${name}\n`).join(''))
   withKey(env.LINUX_GPG_PRIVATE_KEY, gpg => gpg(['--pinentry-mode', 'loopback', '--passphrase-fd', '0',
     '--local-user', fingerprint, '--armor', '--output', sums + '.asc', '--detach-sign', sums], env.LINUX_GPG_PASSPHRASE + '\n'))
   verify(dir, [SUMS], fingerprint)
 }
 
-function checkRelease(dir, version, env) {
+// Refuses a release unless the release key signed every file in it and the copies match.
+function checkRelease(dir, version, env = process.env) {
+  requireVersion(version)
+  const sums = path.join(dir, SUMS)
+  if (!fs.existsSync(sums) || !fs.existsSync(sums + '.asc'))
+    throw Error('This release has no signed SHA256SUMS. Create the draft with the Draft release workflow.')
   verify(dir, [SUMS], fingerprintOf(env))
-  const listed = fs.readFileSync(path.join(dir, SUMS), 'utf8').trim().split('\n').map(line => line.split('  '))
-  for (const [sum, name] of listed)
-    if (path.basename(name) !== name || digest(path.join(dir, name)) !== sum) throw Error('Checksum differs for ' + name)
-  const names = listed.map(([, name]) => name)
-  requireFiles(names, version)
-  return names
+  const listed = new Map(fs.readFileSync(sums, 'utf8').trim().split('\n').map(line => line.split('  ').reverse()))
+  for (const [name, sum] of listed)
+    if (path.basename(name) !== name || !fs.existsSync(path.join(dir, name)) || digest(path.join(dir, name)) !== sum)
+      throw Error('Checksum differs for ' + name)
+  const copies = latest(version)
+  for (const name of Object.keys(copies))
+    if (!listed.has(name)) throw Error(`This release was signed without ${name}, which the download links need. ` +
+      'Build and sign a new version. A signed release is never changed.')
+  requireFiles([...listed.keys()], version)
+  for (const [name, source] of Object.entries(copies))
+    if (listed.get(name) !== listed.get(source)) throw Error(`${name} is not a copy of ${source}`)
+  for (const name of fs.readdirSync(dir))
+    if (!listed.has(name) && name !== SUMS && name !== SUMS + '.asc') throw Error('SHA256SUMS does not list ' + name)
 }
 
-// GitHub's Linux runners include the AWS CLI. R2 accepts it, and a key that reaches only this bucket works
-// only through that interface.
-function aws(...args) {
-  const { status, error, stderr } = spawnSync('aws', ['s3api', ...args, '--bucket', bucket], {
-    encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'],
-    env: { ...process.env, AWS_DEFAULT_REGION: 'auto', AWS_REQUEST_CHECKSUM_CALCULATION: 'when_required',
-      AWS_RESPONSE_CHECKSUM_VALIDATION: 'when_required' }
-  })
-  if (error) throw error
-  return { ok: status === 0, problem: stderr }
-}
-
-function put(run, key, file, cache, ...options) {
-  const { ok, problem } = run('put-object', '--key', key, '--body', file, '--cache-control', cache,
-    '--content-type', 'application/octet-stream', ...options)
-  if (!ok) throw Error('Could not upload ' + key + '\n' + problem)
-  console.log('Uploaded ' + key)
-}
-
-// The checksums are the last file of a version, so finding them means that the version is complete.
-function published(run, key) {
-  return temporary(dir => {
-    const file = path.join(dir, SUMS)
-    const { ok, problem } = run('get-object', '--key', key, file)
-    if (ok) return fs.readFileSync(file, 'utf8')
-    if (problem.includes('(NoSuchKey)')) return null
-    throw Error('Could not read ' + key + '\n' + problem)
-  })
-}
-
-function publish(dir, version, env = process.env, run = aws) {
-  const names = checkRelease(dir, version, env)
-  const base = `${folder}/v${version}/`
-  const existing = published(run, base + SUMS)
-  if (existing === null)
-    for (const name of [...names.filter(name => !/\.(yml|blockmap)$/.test(name)), SUMS + '.asc', SUMS])
-      put(run, base + name, path.join(dir, name), 'public, max-age=31536000, immutable')
-  else if (existing !== fs.readFileSync(path.join(dir, SUMS), 'utf8'))
-    throw Error(`Version ${version} is already published with other files. Release a new version instead.`)
-  // A download keeps the name of its version, which is the name in the checksums.
-  for (const [name, source] of Object.entries(latest(version)))
-    put(run, `${folder}/latest/${name}`, path.join(dir, source), 'no-cache',
-      '--content-disposition', `attachment; filename="${source}"`)
-  for (const name of [SUMS, SUMS + '.asc'])
-    put(run, `${folder}/latest/${name}`, path.join(dir, name), 'no-cache')
-}
-
-// Asks the public address for each file, as a customer's browser would.
-async function checkLinks(dir, version, request = fetch) {
-  for (const [name, source] of Object.entries({ ...latest(version), [SUMS]: SUMS, [SUMS + '.asc']: SUMS + '.asc' })) {
-    const url = `${site}/${folder}/latest/${name}`
-    let answer
-    try { answer = await request(url, { method: 'HEAD', redirect: 'error', headers: { 'accept-encoding': 'identity' } }) }
-    catch { throw Error(`${site} does not answer. Connect it to the ${bucket} bucket as a custom domain.`) }
-    const size = Number(answer.headers.get('content-length'))
-    if (!answer.ok || size !== fs.statSync(path.join(dir, source)).size) throw Error(`${url} does not serve ${source}`)
+// Asks the public address for each file without signing in, as a customer's browser would.
+async function checkLinks(dir, version, { request = fetch, tries = 6, pause = 10000 } = {}) {
+  const check = async name => {
+    const file = path.join(dir, name), url = `${site}/latest/download/${name}`
+    // The small files say which version is current, so their contents have to match.
+    const small = !(name in latest(version))
+    const answer = await request(url, { method: small ? 'GET' : 'HEAD', headers: { 'accept-encoding': 'identity' } })
+    if (!answer.ok) throw Error(`${url} answers ${answer.status}`)
+    const same = small ? Buffer.from(await answer.arrayBuffer()).equals(fs.readFileSync(file))
+      : Number(answer.headers.get('content-length')) === fs.statSync(file).size
+    if (!same) throw Error(`${url} does not serve version ${version}`)
     console.log('Available at ' + url)
   }
+  for (const name of [...Object.keys(latest(version)), SUMS, SUMS + '.asc', ...feeds])
+    for (let left = tries; ;) {
+      try { await check(name); break }
+      catch (error) {
+        // GitHub can take a moment to move its latest links.
+        if (!--left) throw Error(error.message + '. The release is published, but this download does not work. ' +
+          'Check that the repository is public and that this release is marked as the latest one.')
+        await wait(pause)
+      }
+    }
 }
-module.exports = { folder, feeds, latest, checksums, publish, checkLinks }
+module.exports = { site, feeds, latest, checksums, checkRelease, checkLinks }
 
 if (require.main === module) {
   const [command, dir, version] = process.argv.slice(2)
+  const run = { checksums, verify: checkRelease, links: checkLinks }[command]
   ;(async () => {
-    if (command === 'checksums') return checksums(dir, version)
-    if (command !== 'publish') throw Error('Usage: node scripts/publish-downloads.js checksums|publish <dir> <version>')
-    publish(dir, version)
-    await checkLinks(dir, version)
+    if (!run || !version) throw Error('Usage: node scripts/publish-downloads.js checksums|verify|links <dir> <version>')
+    await run(dir, version)
   })().catch(error => {
     console.error(error.message)
     process.exitCode = 1
