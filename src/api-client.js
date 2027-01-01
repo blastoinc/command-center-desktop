@@ -49,25 +49,13 @@ function createApiClient({origin, session, sso, localMode=false, onSwitcher=()=>
       body: method === 'GET' ? undefined : JSON.stringify(body)
     });
     signal.throwIfAborted();
-    if (response.status === 402) {
-      switcher.clear(true);
-      const billing = await response.json().catch(() => null);
-      if (!signal.aborted && billing?.renewUrl && switcher.state().suspended) switcher.clear(true, billing.renewUrl);
-      throw Error('License suspended');
-    }
-    if (response.status === 401 && !switcher.state().suspended) switcher.clear();
+    if (response.status === 401) switcher.clear();
     if (stream && !response.ok) throw Error('Worker request failed');
     return response;
   }
 
   const switcher = createSwitcher(async locale => {
     const {signal} = connection;
-    // The entitlements route may still be available while the host is suspended.
-    if (switcher.state().suspended) {
-      const home = await send('GET', '/api/home', locale);
-      if (!home.ok) return null;
-      await home.body?.cancel();
-    }
     for (const path of [contract.switcher.source, contract.switcher.fallback]) {
       signal.throwIfAborted();
       const response = await send('GET', path, locale);

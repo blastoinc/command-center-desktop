@@ -3,6 +3,7 @@
   "productName": "Command Center",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Command Center",
   "author": "Blasto Inc. <support@blasto.dev>",
   "homepage": "https://blasto.dev",

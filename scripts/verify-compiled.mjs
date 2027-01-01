@@ -6,7 +6,7 @@ import {parseArgs} from 'node:util';
 const usage = 'Usage: node scripts/verify-compiled.mjs [--dir <dist-app>] [--asar <app.asar or dist folder>]';
 const main = 'dist-app/main.js';
 const compiled = [main, 'dist-app/renderer/switcher.js',
-  ...['command-center','core','vibe','pulse','bots','admin'].map(id=>'dist-app/renderer/repo-icons/'+id+'.svg'), 'dist-app/preload.js', 'dist-app/renderer/index.html', 'dist-app/renderer/styles.css',
+  ...['command-center','core','vibe','pulse','bots'].map(id=>'dist-app/renderer/repo-icons/'+id+'.svg'), 'dist-app/preload.js', 'dist-app/renderer/index.html', 'dist-app/renderer/styles.css',
   'dist-app/renderer/markdown.js', 'dist-app/renderer/panels.js', 'dist-app/renderer/app.js',
   'dist-app/renderer/theme-head.js', 'dist-app/renderer/brand/blasto-ui.css', 'dist-app/renderer/brand/blasto-ui.js'];
 const assets = ['package.json', 'docs/en.md', 'docs/es.md'];

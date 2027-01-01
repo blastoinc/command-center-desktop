@@ -115,9 +115,6 @@ button.danger:hover{background:var(--blasto-danger-solid-hover)}
   border-radius:var(--blasto-radius-md);background:transparent;color:var(--blasto-ink);text-align:left}
 .account-row:hover{background:var(--blasto-surface-hover)}
 .account-row small{margin-left:auto;color:var(--blasto-muted)}
-#billing{text-align:center;margin:10vh auto;padding:var(--blasto-card-pad);background:var(--blasto-surface);
-  border:1px solid var(--blasto-card-line);border-radius:var(--blasto-radius-card)}
-#billing:not([hidden])~aside{display:none}
 
 #switcher{position:relative;max-width:240px;min-width:64px;-webkit-app-region:no-drag}
 #switcher img{width:20px;height:20px;border-radius:var(--blasto-radius-tile);flex:none}

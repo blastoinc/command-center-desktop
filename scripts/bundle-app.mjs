@@ -23,7 +23,7 @@ export function bundle(env = process.env) {
   mkdirSync(join(root, 'dist-app/renderer/brand'));
   esbuild(['src/renderer/brand/blasto-ui.js', 'src/renderer/brand/blasto-ui.css', '--outdir=dist-app/renderer/brand'], env);
   mkdirSync(join(root, 'dist-app/renderer/repo-icons'));
-  for (const id of ['command-center','core','vibe','pulse','bots','admin']) {
+  for (const id of ['command-center','core','vibe','pulse','bots']) {
     const file = 'renderer/repo-icons/' + id + '.svg';
     copyFileSync(join(root, 'src', file), join(root, 'dist-app', file));
   }

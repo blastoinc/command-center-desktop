@@ -11,3 +11,5 @@ Ship only compiled output to customers. [scripts/bundle-app.mjs](scripts/bundle-
 Keep both BlastoSpec v5 files, [spec/service.blastospec](spec/service.blastospec) and [spec/i18n.blastospec](spec/i18n.blastospec), in sync with the client. Preserve the official names Command Center, Command Center Mobile, and Command Center Web in every locale. Keep the English and Spanish keys and placeholders aligned, use formal Spanish (usted), and preserve the frozen help in docs/en.md and docs/es.md. They are the only documentation files that ship in the app.
 
 Keep approvals and emergency stop in Blasto Core. Open only a configured HTTPS Core origin in the system browser. Keep the Trust link block in the service spec and v1 contract aligned. Localize Worker error codes and never expose a bearer token over IPC.
+
+Command Center is free: add no license key, plan, limit or billing check, and call no host that Blasto runs. Downloads come only from GitHub Releases, and the app does not update itself. Show every app that the Worker lists, except the retired Blasto Admin.

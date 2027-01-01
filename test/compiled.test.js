@@ -7,7 +7,7 @@ const path=require('node:path');
 const verifier=import('../scripts/verify-compiled.mjs');
 const main='dist-app/main.js';
 const good=()=>({[main]:'main','dist-app/renderer/switcher.js':'switcher',
-  ...Object.fromEntries(['command-center','core','vibe','pulse','bots','admin'].map(id=>['dist-app/renderer/repo-icons/'+id+'.svg','svg'])),'dist-app/preload.js':'preload','dist-app/renderer/index.html':'html',
+  ...Object.fromEntries(['command-center','core','vibe','pulse','bots'].map(id=>['dist-app/renderer/repo-icons/'+id+'.svg','svg'])),'dist-app/preload.js':'preload','dist-app/renderer/index.html':'html',
   'dist-app/renderer/styles.css':'css','dist-app/renderer/markdown.js':'markdown',
   'dist-app/renderer/panels.js':'panels',
   'dist-app/renderer/app.js':'app','dist-app/renderer/theme-head.js':'theme',

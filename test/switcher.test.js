@@ -17,8 +17,10 @@ function payload(revision=1,ids=['command-center','core','vibe']){
 }
 
 test('v1 validates all fields, unique IDs and exact branding without sorting or adding rows',()=>{
-  const data=payload(0,['command-center','vibe','core','bots','pulse','admin']);
+  const data=payload(0,['command-center','vibe','core','bots','pulse']);
   assert.deepEqual(parseSwitcher(data),data.switcher);
+  // An older Worker still lists Blasto Admin. The other apps have to stay.
+  assert.deepEqual(parseSwitcher(payload(0,['command-center','vibe','admin','core','bots','pulse'])),data.switcher);
   assert.deepEqual(parseSwitcher(payload(2,[])).entitled_apps,[]);
   for(const value of [null,{},payload(-1),payload(1.5),payload(1,['core','core']),payload(1,['other']),
     {...data,api_version:1},{...data,switcher:{...data.switcher,current_app:'core'}},
@@ -77,11 +79,11 @@ test('handoff accepts only an entitled sibling ID and rechecks access after asyn
   await sw.open('vibe',electron,()=>{throw Error();});
   electron.shell.openExternal=async url=>{calls.push(url);if(url===native)throw Error();};
   await sw.open('vibe',electron,()=>true);
-  assert.equal(await sw.open('vibe',electron,()=>{sw.clear(true);return true;}),false);
+  assert.equal(await sw.open('vibe',electron,()=>{sw.clear();return true;}),false);
   assert.deepEqual(calls,['https://core.tenant.test',native,web,web,native,web]);
 });
 
-test('authenticated fallback, foreground throttle, stale reads, transient errors and suspension',async()=>{
+test('authenticated fallback, foreground throttle, stale reads, transient errors and refusals',async()=>{
   const paths=[],session=randomUUID();
   let status=404;
   const api=createApiClient({origin,session,fetchImpl:async(url,opts)=>{
@@ -90,7 +92,7 @@ test('authenticated fallback, foreground throttle, stale reads, transient errors
     assert.equal(opts.redirect,'error');
     if(status===0)throw Error();
     if(url.pathname==='/api/app-switcher')return Response.json(payload());
-    if(status===402)return Response.json({code:'LICENSE_SUSPENDED',renewUrl:'https://billing.tenant.test/pay'},{status});
+    if(status===402)return Response.json({renewUrl:'https://billing.tenant.test/pay'},{status});
     return Response.json({},{status});
   }});
   const sw=api.switcher;
@@ -103,31 +105,23 @@ test('authenticated fallback, foreground throttle, stale reads, transient errors
     await sw.refresh();
     assert.equal(sw.revision,1);
   }
+  // An older Worker can still answer 402. It is an ordinary refusal.
   status=402;
   await sw.refresh();
   assert.equal(paths.at(-1),'/api/entitlements');
-  assert.deepEqual(sw.state(),{apps:[],suspended:true,canRenew:true});
+  assert.deepEqual(sw.state(),{apps:[]});
   assert.equal(await sw.open('core',{}),false);
-  const billing=[];
-  assert.equal(await sw.open('renew',{shell:{openExternal:url=>billing.push(url)}}),true);
-  assert.deepEqual(billing,['https://billing.tenant.test/pay']);
-  status=503;
-  await sw.refresh();
-  assert.equal(sw.state().suspended,true);
   status=200;
   await sw.refresh();
   assert.equal(sw.state().apps.length,3);
   status=402;
   await assert.rejects(api.request('GET','/home'));
-  assert.equal(sw.state().suspended,true);
-  await sw.refresh();
-  assert.equal(paths.at(-1),'/api/home');
-  assert.equal(sw.state().suspended,true);
+  assert.equal(sw.state().apps.length,3);
   status=200;
   const pending=sw.refresh();
   api.disconnect();
   await pending;
-  assert.deepEqual(sw.state(),{apps:[],suspended:false,canRenew:false});
+  assert.deepEqual(sw.state(),{apps:[]});
   await sw.refresh();
   status=401;
   await sw.refresh();
@@ -148,14 +142,14 @@ test('revision bumps refresh immediately and principal changes invalidate the pr
   assert.deepEqual(switcher.state().apps,[]);
 });
 
-test('both locales expose all switcher labels and the six packaged icons exist',()=>{
+test('both locales expose all switcher labels and the five packaged icons exist',()=>{
   const keys='aria_label menu_label sheet_title current_badge search_placeholder no_results shortcut_hint loading error retry opening_web close'.split(' ');
   for(const lang of ['en','es']){
     const labels=require('../locales/'+lang+'.json');
     assert.deepEqual(Object.keys(labels).filter(k=>k.startsWith('switcher_')),keys.map(k=>'switcher_'+k));
     assert.ok(keys.every(k=>labels['switcher_'+k]));
   }
-  for(const id of ['command-center','core','vibe','pulse','bots','admin'])
+  for(const id of ['command-center','core','vibe','pulse','bots'])
     assert.match(read('src/renderer/repo-icons/'+id+'.svg'),/^<svg/);
   assert.match(read('src/renderer/index.html'),/img-src 'self'/);
   assert.match(read('electron-builder.yml'),/packaging\/icon\.icns/);
@@ -181,9 +175,8 @@ test('static brand, keyboard menu, modal search, focus restoration and live coll
     close(){this.open=false;}
     scrollIntoView(){}
   }
-  const root=new Element('div'),billing=new Element('section'),opened=[];
+  const root=new Element('div'),opened=[];
   document.createElement=tag=>new Element(tag);
-  document.querySelector=s=>s==='#billing'?billing:new Element(s);
   const create=runInNewContext(read('src/renderer/switcher.js')+'\ncreateAppSwitcher',
     {document,navigator:{platform:'Linux'},AbortController});
   const render=create(root,key=>key,{openApp:async id=>opened.push(id)});
@@ -224,8 +217,7 @@ test('static brand, keyboard menu, modal search, focus restoration and live coll
   press('Enter');assert.deepEqual(opened,['vibe']);
   assert.equal(document.activeElement,trigger);
   shortcut();press('Escape');assert.equal(document.activeElement,trigger);
-  shortcut();render({apps:[],suspended:true});collapsed();
-  assert.equal(billing.hidden,false);
+  shortcut();render({apps:[]});collapsed();
 });
 
 test('selecting a localhost Worker accepts localhost switcher apps',async()=>{
